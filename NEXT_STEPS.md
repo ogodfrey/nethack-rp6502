@@ -183,9 +183,12 @@ card. Feature removal (3) is not in scope. Status: the splits done so far are sp
 (options.c), sp_level_coder (sp_lev.c, the opcode switch from SPO_COPY on
 moved to sp_coder_rest) and seffects (read.c, the cases from SCR_CREATE_MONSTER
 on moved to seffects_rest). Measured with ovlpack.py plan at 12288 bytes, five
-functions remain over the slot: readobjnam (23.7 KB), hmon_hitmon (17.9),
-m_move (16.5), hitmu (13.8) and dokick (13.1). Verified by the full check set
-and by wizard-mode autoplay (seeds 2 and 3, no impossible/panic lines).
+functions were over the slot: readobjnam (23.7 KB), hmon_hitmon (17.9),
+m_move (16.5), hitmu (13.8) and dokick (13.1). Part 2 (0053131fe) split all
+five; ovlpack.py plan now reports none over 12 KB. Verified by the full check
+set. Autoplay (wizard, seeds 2 and 3, 2000 turns) was clean after the
+getmattk fix (9ec4fe090); the earlier "Program in disorder" and "Breath
+weapon 126" lines came from getmattk returning a stack pointer.
 (2) is not yet changed: the
 per-level state is rooms (5.2 KB, 199 uses), the object and monster list heads
 (6.7 KB, 128 uses), and could_see (3.4 KB). Paging each in 512-byte pages with
