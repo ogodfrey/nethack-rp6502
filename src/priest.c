@@ -53,9 +53,6 @@ register xchar omx, omy, gx, gy;
     coord poss[9];
     long info[9];
     long allowflags;
-#if 0 /* dead code; see below */
-    struct obj *ib = (struct obj *) 0;
-#endif
 
     if (omx == gx && omy == gy)
         return 0;
@@ -125,15 +122,6 @@ pick_move:
         newsym(nix, niy);
         if (mtmp->isshk && !in_his_shop && inhishop(mtmp))
             check_special_room(FALSE);
-#if 0 /* dead code; maybe someday someone will track down why... */
-        if (ib) {
-            if (cansee(mtmp->mx, mtmp->my))
-                pline("%s picks up %s.", Monnam(mtmp),
-                      distant_name(ib, doname));
-            obj_extract_self(ib);
-            (void) mpickobj(mtmp, ib);
-        }
-#endif
         return 1;
     }
     return 0;
@@ -653,11 +641,6 @@ boolean peaceful;
     register struct monst *roamer;
     register boolean coaligned = (u.ualign.type == alignment);
 
-#if 0 /* this was due to permonst's pxlth field which is now gone */
-    if (ptr != &mons[PM_ALIGNED_PRIEST] && ptr != &mons[PM_ANGEL])
-        return (struct monst *) 0;
-#endif
-
     if (MON_AT(x, y))
         (void) rloc(m_at(x, y), FALSE); /* insurance */
 
@@ -987,14 +970,8 @@ struct monst *mtmp;
         Strcat(info, ", stunned");
     if (mtmp->msleeping)
         Strcat(info, ", asleep");
-#if 0 /* unfortunately mfrozen covers temporary sleep and being busy \
-         (donning armor, for instance) as well as paralysis */
-    else if (mtmp->mfrozen)
-        Strcat(info, ", paralyzed");
-#else
     else if (mtmp->mfrozen || !mtmp->mcanmove)
         Strcat(info, ", can't move");
-#endif
     /* [arbitrary reason why it isn't moving] */
     else if (mtmp->mstrategy & STRAT_WAITMASK)
         Strcat(info, ", meditating");

@@ -541,46 +541,6 @@ Loot **loot_array_p;
         free((genericptr_t) *loot_array_p), *loot_array_p = (Loot *) 0;
 }
 
-#if 0 /* 3.6.0 'revamp' */
-void
-sortloot(olist, mode, by_nexthere)
-struct obj **olist;
-unsigned mode; /* flags for sortloot_cmp() */
-boolean by_nexthere; /* T: traverse via obj->nexthere, F: via obj->nobj */
-{
-    struct sortloot_item *sliarray, osli, nsli;
-    struct obj *o, **nxt_p;
-    unsigned n, i;
-    boolean already_sorted = TRUE;
-
-    sortlootmode = mode; /* extra input for sortloot_cmp() */
-    for (n = osli.indx = 0, osli.obj = *olist; (o = osli.obj) != 0;
-         osli = nsli) {
-        nsli.obj = by_nexthere ? o->nexthere : o->nobj;
-        nsli.indx = (int) ++n;
-        if (nsli.obj && already_sorted
-            && sortloot_cmp((genericptr_t) &osli, (genericptr_t) &nsli) > 0)
-            already_sorted = FALSE;
-    }
-    if (n > 1 && !already_sorted) {
-        sliarray = (struct sortloot_item *) alloc(n * sizeof *sliarray);
-        for (i = 0, o = *olist; o;
-             ++i, o = by_nexthere ? o->nexthere : o->nobj)
-            sliarray[i].obj = o, sliarray[i].indx = (int) i;
-
-        qsort((genericptr_t) sliarray, n, sizeof *sliarray, sortloot_cmp);
-        for (i = 0; i < n; ++i) {
-            o = sliarray[i].obj;
-            nxt_p = by_nexthere ? &(o->nexthere) : &(o->nobj);
-            *nxt_p = (i < n - 1) ? sliarray[i + 1].obj : (struct obj *) 0;
-        }
-        *olist = sliarray[0].obj;
-        free((genericptr_t) sliarray);
-    }
-    sortlootmode = 0;
-}
-#endif /*0*/
-
 void
 assigninvlet(otmp)
 register struct obj *otmp;
@@ -766,16 +726,6 @@ struct obj **potmp, **pobj;
                 setnotworn(otmp);
             setworn(otmp, wmask);
             setnotworn(obj);
-#if 0
-        /* (this should not be necessary, since items
-            already in a monster's inventory don't ever get
-            merged into other objects [only vice versa]) */
-        } else if (obj->owornmask && mcarried(otmp)) {
-            if (obj == MON_WEP(otmp->ocarry)) {
-                MON_WEP(otmp->ocarry) = otmp;
-                otmp->owornmask = W_WEP;
-            }
-#endif /*0*/
         }
 
         /* handle puddings a bit differently; absorption will free the
@@ -1518,10 +1468,6 @@ register const char *let, *word;
                  && !(otmp->owornmask & (W_ARMOR | W_ACCESSORY)))
              || (putting_on(word) /* exclude if already worn */
                  && (otmp->owornmask & (W_ARMOR | W_ACCESSORY)))
-#if 0 /* 3.4.1 -- include currently wielded weapon among 'wield' choices */
-             || (!strcmp(word, "wield")
-                 && (otmp->owornmask & W_WEP))
-#endif
              || (!strcmp(word, "ready")    /* exclude when wielded... */
                  && ((otmp == uwep || (otmp == uswapwep && u.twoweap))
                      && otmp->quan == 1L)) /* ...unless more than one */
@@ -2091,11 +2037,6 @@ unsigned *resultflags;
                ? -2 : -3;
     } else if (flags.menu_style != MENU_TRADITIONAL && combo && !allflag) {
         return 0;
-#if 0
-    /* !!!! test gold dropping */
-    } else if (allowgold == 2 && !oletct) {
-        return 1; /* you dropped gold (or at least tried to)  */
-#endif
     } else {
         int cnt = askchain(&invent, olets, allflag, fn, ckfn, mx, word);
         /*

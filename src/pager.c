@@ -8,6 +8,7 @@
 
 #include "hack.h"
 #include "dlb.h"
+#include "rp6502scan.h"
 
 STATIC_DCL boolean FDECL(is_swallow_sym, (int));
 STATIC_DCL int FDECL(append_str, (char *, const char *));
@@ -716,9 +717,16 @@ char *supplemental_name;
             if (!dlb_fgets(buf, BUFSZ, fp) || !dlb_fgets(buf, BUFSZ, fp)) {
                 impossible("can't read 'data' file");
                 goto checkfile_done;
-            } else if (sscanf(buf, "%8lx\n", &txt_offset) < 1
-                       || txt_offset == 0L)
-                goto bad_data_file;
+            } else {
+                const char *bp = buf;
+                unsigned long hexoff = 0UL;
+
+                if (!rp6502_gethex(&bp, &hexoff))
+                    goto bad_data_file;
+                txt_offset = (long) hexoff;
+                if (txt_offset == 0L)
+                    goto bad_data_file;
+            }
 
             /* look for the appropriate entry */
             while (dlb_fgets(buf, BUFSZ, fp)) {
@@ -759,8 +767,14 @@ char *supplemental_name;
                     if (!dlb_fgets(buf, BUFSZ, fp))
                         goto bad_data_file;
                 } while (!digit(*buf));
-                if (sscanf(buf, "%ld,%d\n", &entry_offset, &entry_count) < 2)
-                    goto bad_data_file;
+                {
+                    const char *bp = buf;
+
+                    if (!rp6502_getlong(&bp, &entry_offset)
+                        || !rp6502_lit(&bp, ',')
+                        || !rp6502_getint(&bp, &entry_count))
+                        goto bad_data_file;
+                }
                 fseekoffset = (long) txt_offset + entry_offset;
                 if (pass == 1)
                     pass1offset = fseekoffset;
@@ -1083,19 +1097,6 @@ struct permonst **for_supplement;
             }
         }
     }
-#if 0
-    /* handle optional boulder symbol as a special case */
-    if (o_syms[SYM_BOULDER + SYM_OFF_X]
-        && sym == o_syms[SYM_BOULDER + SYM_OFF_X]) {
-        if (!found) {
-            *firstmatch = "boulder";
-            Sprintf(out_str, "%s%s", prefix, an(*firstmatch));
-            found++;
-        } else {
-            found += append_str(out_str, "boulder");
-        }
-    }
-#endif
 
     /*
      * If we are looking at the screen, follow multiple possibilities or
@@ -1656,151 +1657,12 @@ whatdoes_help()
     destroy_nhwindow(tmpwin);
 }
 
-#if 0
-#define WD_STACKLIMIT 5
-struct wd_stack_frame {
-    Bitfield(active, 1);
-    Bitfield(been_true, 1);
-    Bitfield(else_seen, 1);
-};
-
-STATIC_DCL boolean FDECL(whatdoes_cond, (char *, struct wd_stack_frame *,
-                                         int *, int));
-
-STATIC_OVL boolean
-whatdoes_cond(buf, stack, depth, lnum)
-char *buf;
-struct wd_stack_frame *stack;
-int *depth, lnum;
-{
-    const char badstackfmt[] = "cmdhlp: too many &%c directives at line %d.";
-    boolean newcond, neg, gotopt;
-    char *p, *q, act = buf[1];
-    int np = 0;
-
-    newcond = (act == '?' || !stack[*depth].been_true);
-    buf += 2;
-    mungspaces(buf);
-    if (act == '#' || *buf == '#' || !*buf || !newcond) {
-        gotopt = (*buf && *buf != '#');
-        *buf = '\0';
-        neg = FALSE; /* lint suppression */
-        p = q = (char *) 0;
-    } else {
-        gotopt = TRUE;
-        if ((neg = (*buf == '!')) != 0)
-            if (*++buf == ' ')
-                ++buf;
-        p = index(buf, '='), q = index(buf, ':');
-        if (!p || (q && q < p))
-            p = q;
-        if (p) { /* we have a value specified */
-            /* handle a space before or after (or both) '=' (or ':') */
-            if (p > buf && p[-1] == ' ')
-                p[-1] = '\0'; /* end of keyword in buf[] */
-            *p++ = '\0'; /* terminate keyword, advance to start of value */
-            if (*p == ' ')
-                p++;
-        }
-    }
-    if (*buf && (act == '?' || act == ':')) {
-        if (!strcmpi(buf, "number_pad")) {
-            if (!p) {
-                newcond = iflags.num_pad;
-            } else {
-                /* convert internal encoding (separate yes/no and 0..3)
-                   back to user-visible one (-1..4) */
-                np = iflags.num_pad ? (1 + iflags.num_pad_mode) /* 1..4 */
-                                    : (-1 * iflags.num_pad_mode); /* -1..0 */
-                newcond = FALSE;
-                for (; p; p = q) {
-                    q = index(p, ',');
-                    if (q)
-                        *q++ = '\0';
-                    if (atoi(p) == np) {
-                        newcond = TRUE;
-                        break;
-                    }
-                }
-            }
-        } else if (!strcmpi(buf, "rest_on_space")) {
-            newcond = flags.rest_on_space;
-        } else if (!strcmpi(buf, "debug") || !strcmpi(buf, "wizard")) {
-            newcond = flags.debug; /* == wizard */
-        } else if (!strcmpi(buf, "shell")) {
-#ifdef SHELL
-            /* should we also check sysopt.shellers? */
-            newcond = TRUE;
-#else
-            newcond = FALSE;
-#endif
-        } else if (!strcmpi(buf, "suspend")) {
-#ifdef SUSPEND
-            /* sysopt.shellers is also used for dosuspend()... */
-            newcond = TRUE;
-#else
-            newcond = FALSE;
-#endif
-        } else {
-            impossible(
-                "cmdhelp: unrecognized &%c conditional at line %d: \"%.20s\"",
-                       act, lnum, buf);
-            neg = FALSE;
-        }
-        /* this works for number_pad too: &? !number_pad:-1,0
-           would be true for 1..4 after negation */
-        if (neg)
-            newcond = !newcond;
-    }
-    switch (act) {
-    default:
-    case '#': /* comment */
-        break;
-    case '.': /* endif */
-        if (--*depth < 0) {
-            impossible(badstackfmt, '.', lnum);
-            *depth = 0;
-        }
-        break;
-    case ':': /* else or elif */
-        if (*depth == 0 || stack[*depth].else_seen) {
-            impossible(badstackfmt, ':', lnum);
-            *depth = 1; /* so that stack[*depth - 1] is a valid access */
-        }
-        if (stack[*depth].active || stack[*depth].been_true
-            || !stack[*depth - 1].active)
-            stack[*depth].active = 0;
-        else if (newcond)
-            stack[*depth].active = stack[*depth].been_true = 1;
-        if (!gotopt)
-            stack[*depth].else_seen = 1;
-        break;
-    case '?': /* if */
-        if (++*depth >= WD_STACKLIMIT) {
-            impossible(badstackfmt, '?', lnum);
-            *depth = WD_STACKLIMIT - 1;
-        }
-        stack[*depth].active = (newcond && stack[*depth - 1].active) ? 1 : 0;
-        stack[*depth].been_true = stack[*depth].active;
-        stack[*depth].else_seen = 0;
-        break;
-    }
-    return stack[*depth].active ? TRUE : FALSE;
-}
-#endif /* 0 */
-
 char *
 dowhatdoes_core(q, cbuf)
 char q;
 char *cbuf;
 {
     char buf[BUFSZ];
-#if 0
-    dlb *fp;
-    struct wd_stack_frame stack[WD_STACKLIMIT];
-    boolean cond;
-    int ctrl, meta, depth = 0, lnum = 0;
-#endif /* 0 */
     const char *ec_desc;
 
     if ((ec_desc = key2extcmddesc(q)) != NULL) {
@@ -1811,63 +1673,6 @@ char *cbuf;
         return cbuf;
     }
     return 0;
-#if 0
-    fp = dlb_fopen(CMDHELPFILE, "r");
-    if (!fp) {
-        pline("Cannot open \"%s\" data file!", CMDHELPFILE);
-        return 0;
-    }
-
-    meta = (0x80 & (uchar) q) != 0;
-    if (meta)
-        q &= 0x7f;
-    ctrl = (0x1f & (uchar) q) == (uchar) q;
-    if (ctrl)
-        q |= 0x40; /* NUL -> '@', ^A -> 'A', ... ^Z -> 'Z', ^[ -> '[', ... */
-    else if (q == 0x7f)
-        ctrl = 1, q = '?';
-
-    (void) memset((genericptr_t) stack, 0, sizeof stack);
-    cond = stack[0].active = 1;
-    while (dlb_fgets(buf, sizeof buf, fp)) {
-        ++lnum;
-        if (buf[0] == '&' && buf[1] && index("?:.#", buf[1])) {
-            cond = whatdoes_cond(buf, stack, &depth, lnum);
-            continue;
-        }
-        if (!cond)
-            continue;
-        if (meta ? (buf[0] == 'M' && buf[1] == '-'
-                    && (ctrl ? buf[2] == '^' && highc(buf[3]) == q
-                             : buf[2] == q))
-                 : (ctrl ? buf[0] == '^' && highc(buf[1]) == q
-                         : buf[0] == q)) {
-            (void) strip_newline(buf);
-            if (index(buf, '\t'))
-                (void) tabexpand(buf);
-            if (meta && ctrl && buf[4] == ' ') {
-                (void) strncpy(buf, "M-^?    ", 8);
-                buf[3] = q;
-            } else if (meta && buf[3] == ' ') {
-                (void) strncpy(buf, "M-?     ", 8);
-                buf[2] = q;
-            } else if (ctrl && buf[2] == ' ') {
-                (void) strncpy(buf, "^?      ", 8);
-                buf[1] = q;
-            } else if (buf[1] == ' ') {
-                (void) strncpy(buf, "?       ", 8);
-                buf[0] = q;
-            }
-            (void) dlb_fclose(fp);
-            Strcpy(cbuf, buf);
-            return cbuf;
-        }
-    }
-    (void) dlb_fclose(fp);
-    if (depth != 0)
-        impossible("cmdhelp: mismatched &? &: &. conditionals.");
-    return (char *) 0;
-#endif /* 0 */
 }
 
 int

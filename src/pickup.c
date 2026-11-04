@@ -19,9 +19,6 @@ STATIC_DCL boolean FDECL(fatal_corpse_mistake, (struct obj *, BOOLEAN_P));
 STATIC_DCL void FDECL(check_here, (BOOLEAN_P));
 STATIC_DCL boolean FDECL(n_or_more, (struct obj *));
 STATIC_DCL boolean FDECL(all_but_uchain, (struct obj *));
-#if 0 /* not used */
-STATIC_DCL boolean FDECL(allow_cat_no_uchain, (struct obj *));
-#endif
 STATIC_DCL int FDECL(autopick, (struct obj *, int, menu_item **));
 STATIC_DCL int FDECL(count_categories, (struct obj *, int));
 STATIC_DCL int FDECL(delta_cwt, (struct obj *, struct obj *));
@@ -449,20 +446,6 @@ struct obj *obj;
     /* obj didn't fail any of the filter checks, so accept */
     return TRUE;
 }
-
-#if 0 /* not used */
-/* query_objlist callback: return TRUE if valid category (class), no uchain */
-STATIC_OVL boolean
-allow_cat_no_uchain(obj)
-struct obj *obj;
-{
-    if (obj != uchain
-        && ((index(valid_menu_classes, 'u') && obj->unpaid)
-            || index(valid_menu_classes, obj->oclass)))
-        return TRUE;
-    return FALSE;
-}
-#endif
 
 /* query_objlist callback: return TRUE if valid class and worn */
 boolean

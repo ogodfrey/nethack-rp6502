@@ -362,19 +362,6 @@ const struct Role roles[] = {
       -4 },
     { { "Ranger", 0 },
       {
-#if 0 /* OBSOLETE */
-        {"Edhel",   "Elleth"},
-        {"Edhel",   "Elleth"},         /* elf-maid */
-        {"Ohtar",   "Ohtie"},          /* warrior */
-        {"Kano",    "Kanie"},          /* commander (Q.) ['a] educated guess,
-                                          until further research- SAC */
-        {"Arandur"," Aranduriel"}, /* king's servant, minister (Q.) - guess */
-        {"Hir",         "Hiril"},      /* lord, lady (S.) ['ir] */
-        {"Aredhel",     "Arwen"},      /* noble elf, maiden (S.) */
-        {"Ernil",       "Elentariel"}, /* prince (S.), elf-maiden (Q.) */
-        {"Elentar",     "Elentari"},   /* Star-king, -queen (Q.) */
-        "Solonor Thelandira", "Aerdrie Faenya", "Lolth", /* Elven */
-#endif
         { MSG_ST("Tenderfoot"), MSGNULL },
         { MSG_ST("Lookout"), MSGNULL },
         { MSG_ST("Trailblazer"), MSGNULL },
@@ -2119,31 +2106,6 @@ role_init()
     }
     /* 0 or 1; no gods are neuter, nor is gender randomized */
     quest_status.godgend = !strcmpi(align_gtitle(alignmnt), "goddess");
-
-#if 0
-/*
- * Disable this fixup so that mons[] can be const.  The only
- * place where it actually matters for the hero is in set_uasmon()
- * and that can use mons[race] rather than mons[role] for this
- * particular property.  Despite the comment, it is checked--where
- * needed--via instrinsic 'Infravision' which set_uasmon() manages.
- */
-    /* Fix up infravision */
-    if (mons[urace.malenum].mflags3 & M3_INFRAVISION) {
-        /* although an infravision intrinsic is possible, infravision
-         * is purely a property of the physical race.  This means that we
-         * must put the infravision flag in the player's current race
-         * (either that or have separate permonst entries for
-         * elven/non-elven members of each class).  The side effect is that
-         * all NPCs of that class will have (probably bogus) infravision,
-         * but since infravision has no effect for NPCs anyway we can
-         * ignore this.
-         */
-        mons[urole.malenum].mflags3 |= M3_INFRAVISION;
-        if (urole.femalenum != NON_PM)
-            mons[urole.femalenum].mflags3 |= M3_INFRAVISION;
-    }
-#endif /*0*/
 
     /* Artifacts are fixed in hack_artifacts() */
 

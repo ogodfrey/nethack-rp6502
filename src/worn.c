@@ -726,15 +726,6 @@ clear_bypasses()
              * manner afterwards; so don't bother with this.
              * [Changing the fobj chain mid-traversal would also be risky.]
              */
-#if 0
-            if (oc_get(&objects[otmp->otyp])->oc_merge) {
-                xchar ox, oy;
-
-                (void) get_obj_location(otmp, &ox, &oy, 0);
-                stack_object(otmp);
-                newsym(ox, oy);
-            }
-#endif /*0*/
         }
     }
     for (otmp = invent; otmp; otmp = otmp->nobj)

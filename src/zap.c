@@ -4887,9 +4887,6 @@ int osym, dmgtyp;
                 skip++;
                 break;
             }
-#if 0
-            if (obj == current_wand) {  skip++;  break;  }
-#endif
             dindx = 6;
             dmg = rnd(10);
             break;

@@ -5,6 +5,7 @@
 
 #include "hack.h"
 #include "dlb.h"
+#include "rp6502scan.h"
 #ifdef SHORT_FILENAMES
 #include "patchlev.h"
 #else
@@ -181,24 +182,6 @@ int
 observable_depth(lev)
 d_level *lev;
 {
-#if 0
-    /* if we ever randomize the order of the elemental planes, we
-       must use a constant external representation in the record file */
-    if (In_endgame(lev)) {
-        if (Is_astralevel(lev))
-            return -5;
-        else if (Is_waterlevel(lev))
-            return -4;
-        else if (Is_firelevel(lev))
-            return -3;
-        else if (Is_airlevel(lev))
-            return -2;
-        else if (Is_earthlevel(lev))
-            return -1;
-        else
-            return 0; /* ? */
-    } else
-#endif
     return depth(lev);
 }
 
@@ -214,78 +197,111 @@ FILE *rfile;
     } while (c != '\n' && c != EOF);
 }
 
+/* field readers for readentry(); the NO_SCAN_BRACK variant writes the
+   name and death strings as single words, the default writes them as
+   "name,death" with the death string running to end of line */
+#ifdef NO_SCAN_BRACK
+#define TT_DOT(pp) (rp6502_skipws(pp), 1)
+#define TT_NAMEFIELD(pp, buf) \
+    (rp6502_skipws(pp), rp6502_getword(pp, buf, SCANBUFSZ))
+#define TT_DEATHFIELD(pp, buf) rp6502_getword(pp, buf, SCANBUFSZ)
+#else
+#define TT_DOT(pp) rp6502_lit(pp, '.')
+#define TT_NAMEFIELD(pp, buf)                                      \
+    (rp6502_skipws(pp),                                            \
+     rp6502_getuntil(pp, ',', buf, SCANBUFSZ) && rp6502_lit(pp, ','))
+#define TT_DEATHFIELD(pp, buf) rp6502_getuntil(pp, '\n', buf, SCANBUFSZ)
+#endif
+
 STATIC_OVL void
 readentry(rfile, tt)
 FILE *rfile;
 struct toptenentry *tt;
 {
-    char inbuf[SCANBUFSZ], s1[SCANBUFSZ], s2[SCANBUFSZ], s3[SCANBUFSZ],
-        s4[SCANBUFSZ], s5[SCANBUFSZ], s6[SCANBUFSZ];
-
-#ifdef NO_SCAN_BRACK /* Version_ Pts DgnLevs_ Hp___ Died__Born id */
-    static const char fmt[] = "%d %d %d %ld %d %d %d %d %d %d %ld %ld %d%*c";
-    static const char fmt32[] = "%c%c %s %s%*c";
-    static const char fmt33[] = "%s %s %s %s %s %s%*c";
-#else
-    static const char fmt[] = "%d.%d.%d %ld %d %d %d %d %d %d %ld %ld %d ";
-    static const char fmt32[] = "%c%c %[^,],%[^\n]%*c";
-    static const char fmt33[] = "%s %s %s %s %[^,],%[^\n]%*c";
-#endif
+    char line[2 * SCANBUFSZ], inbuf[SCANBUFSZ], s1[SCANBUFSZ], s2[SCANBUFSZ],
+        s3[SCANBUFSZ], s4[SCANBUFSZ], s5[SCANBUFSZ], s6[SCANBUFSZ];
+    const char *p;
+    int ok;
 
 #ifdef UPDATE_RECORD_IN_PLACE
     /* note: input below must read the record's terminating newline */
     final_fpos = tt->fpos = ftell(rfile);
 #endif
-#define TTFIELDS 13
-    if (fscanf(rfile, fmt, &tt->ver_major, &tt->ver_minor, &tt->patchlevel,
-               &tt->points, &tt->deathdnum, &tt->deathlev, &tt->maxlvl,
-               &tt->hp, &tt->maxhp, &tt->deaths, &tt->deathdate,
-               &tt->birthdate, &tt->uid) != TTFIELDS) {
-#undef TTFIELDS
+    /* read the whole record; a line longer than the buffer is cut off
+       and its excess discarded */
+    if (!fgets(line, sizeof line, rfile)) {
         tt->points = 0;
-        discardexcess(rfile);
     } else {
-        /* load remainder of record into a local buffer;
-           this imposes an implicit length limit of SCANBUFSZ
-           on every string field extracted from the buffer */
-        if (!fgets(inbuf, sizeof inbuf, rfile)) {
-            /* sscanf will fail and tt->points will be set to 0 */
-            *inbuf = '\0';
-        } else if (!index(inbuf, '\n')) {
-            Strcpy(&inbuf[sizeof inbuf - 2], "\n");
+        if (!index(line, '\n'))
             discardexcess(rfile);
-        }
-        /* Check for backwards compatibility */
-        if (tt->ver_major < 3 || (tt->ver_major == 3 && tt->ver_minor < 3)) {
-            int i;
-
-            if (sscanf(inbuf, fmt32, tt->plrole, tt->plgend, s1, s2) == 4) {
-                tt->plrole[1] = tt->plgend[1] = '\0'; /* read via %c */
-                copynchars(tt->name, s1, (int) (sizeof tt->name) - 1);
-                copynchars(tt->death, s2, (int) (sizeof tt->death) - 1);
-            } else
-                tt->points = 0;
-            tt->plrole[1] = '\0';
-            if ((i = str2role(tt->plrole)) >= 0)
-                Strcpy(tt->plrole, roles[i].filecode);
-            Strcpy(tt->plrace, "?");
-            Strcpy(tt->plgend, (tt->plgend[0] == 'M') ? "Mal" : "Fem");
-            Strcpy(tt->plalign, "?");
-        } else if (sscanf(inbuf, fmt33, s1, s2, s3, s4, s5, s6) == 6) {
-            copynchars(tt->plrole, s1, (int) (sizeof tt->plrole) - 1);
-            copynchars(tt->plrace, s2, (int) (sizeof tt->plrace) - 1);
-            copynchars(tt->plgend, s3, (int) (sizeof tt->plgend) - 1);
-            copynchars(tt->plalign, s4, (int) (sizeof tt->plalign) - 1);
-            copynchars(tt->name, s5, (int) (sizeof tt->name) - 1);
-            copynchars(tt->death, s6, (int) (sizeof tt->death) - 1);
-        } else
+        p = line;
+        ok = rp6502_getint(&p, &tt->ver_major) && TT_DOT(&p)
+             && rp6502_getint(&p, &tt->ver_minor) && TT_DOT(&p)
+             && rp6502_getint(&p, &tt->patchlevel)
+             && rp6502_getlong(&p, &tt->points)
+             && rp6502_getint(&p, &tt->deathdnum)
+             && rp6502_getint(&p, &tt->deathlev)
+             && rp6502_getint(&p, &tt->maxlvl)
+             && rp6502_getint(&p, &tt->hp)
+             && rp6502_getint(&p, &tt->maxhp)
+             && rp6502_getint(&p, &tt->deaths)
+             && rp6502_getlong(&p, &tt->deathdate)
+             && rp6502_getlong(&p, &tt->birthdate)
+             && rp6502_getint(&p, &tt->uid);
+        if (!ok) {
             tt->points = 0;
+        } else {
+            /* load remainder of record into a local buffer;
+               this imposes an implicit length limit of SCANBUFSZ
+               on every string field extracted from the buffer */
+            rp6502_skipws(&p);
+            copynchars(inbuf, p, (int) sizeof inbuf - 2);
+            Strcat(inbuf, "\n");
+            p = inbuf;
+            /* Check for backwards compatibility */
+            if (tt->ver_major < 3
+                || (tt->ver_major == 3 && tt->ver_minor < 3)) {
+                int i;
+
+                ok = rp6502_getchar(&p, &tt->plrole[0])
+                     && rp6502_getchar(&p, &tt->plgend[0])
+                     && TT_NAMEFIELD(&p, s1) && TT_DEATHFIELD(&p, s2);
+                if (ok) {
+                    tt->plrole[1] = tt->plgend[1] = '\0'; /* read via %c */
+                    copynchars(tt->name, s1, (int) (sizeof tt->name) - 1);
+                    copynchars(tt->death, s2, (int) (sizeof tt->death) - 1);
+                } else
+                    tt->points = 0;
+                tt->plrole[1] = '\0';
+                if ((i = str2role(tt->plrole)) >= 0)
+                    Strcpy(tt->plrole, roles[i].filecode);
+                Strcpy(tt->plrace, "?");
+                Strcpy(tt->plgend, (tt->plgend[0] == 'M') ? "Mal" : "Fem");
+                Strcpy(tt->plalign, "?");
+            } else {
+                ok = rp6502_getword(&p, s1, SCANBUFSZ)
+                     && rp6502_getword(&p, s2, SCANBUFSZ)
+                     && rp6502_getword(&p, s3, SCANBUFSZ)
+                     && rp6502_getword(&p, s4, SCANBUFSZ)
+                     && TT_NAMEFIELD(&p, s5) && TT_DEATHFIELD(&p, s6);
+                if (ok) {
+                    copynchars(tt->plrole, s1, (int) (sizeof tt->plrole) - 1);
+                    copynchars(tt->plrace, s2, (int) (sizeof tt->plrace) - 1);
+                    copynchars(tt->plgend, s3, (int) (sizeof tt->plgend) - 1);
+                    copynchars(tt->plalign, s4,
+                               (int) (sizeof tt->plalign) - 1);
+                    copynchars(tt->name, s5, (int) (sizeof tt->name) - 1);
+                    copynchars(tt->death, s6, (int) (sizeof tt->death) - 1);
+                } else
+                    tt->points = 0;
+            }
 #ifdef NO_SCAN_BRACK
-        if (tt->points > 0) {
-            nsb_unmung_line(tt->name);
-            nsb_unmung_line(tt->death);
-        }
+            if (tt->points > 0) {
+                nsb_unmung_line(tt->name);
+                nsb_unmung_line(tt->death);
+            }
 #endif
+        }
     }
 
     /* check old score entries for Y2K problem and fix whenever found */

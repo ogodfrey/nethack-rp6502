@@ -16,6 +16,7 @@ NEARDATA struct instance_flags iflags; /* provide linkage */
 #else
 #include "hack.h"
 #include "tcap.h"
+#include "rp6502scan.h"
 #include <ctype.h>
 #endif
 
@@ -1792,8 +1793,16 @@ char *str;
 {
     char pattern[256];
     char msgtype[11];
+    const char *p = str;
+    int matched = rp6502_getword(&p, msgtype, sizeof msgtype);
 
-    if (sscanf(str, "%10s \"%255[^\"]\"", msgtype, pattern) == 2) {
+    /* the closing quote is optional, as it was under sscanf()'s count */
+    if (matched) {
+        rp6502_skipws(&p);
+        matched = rp6502_lit(&p, '"')
+                  && rp6502_getuntil(&p, '"', pattern, sizeof pattern);
+    }
+    if (matched) {
         int typ = -1;
         int i;
 
@@ -6095,6 +6104,29 @@ dotogglepickup()
     return 0;
 }
 
+/* Stand-in for sscanf(mapping, "<open>%253[^\"]\" %c", text, &end) with the
+ * count it returned: 0 if no text, 1 if text matched but nothing follows the
+ * closing quote, 2 if one more character was read into *endp. */
+static int
+ape_scan(p, open, text, endp)
+const char *p;
+const char *open;
+char *text;
+char *endp;
+{
+    while (*open)
+        if (!rp6502_lit(&p, *open++))
+            return 0;
+    if (!rp6502_getuntil(&p, '"', text, 254))
+        return 0;
+    if (!rp6502_lit(&p, '"'))
+        return 1;
+    rp6502_skipws(&p);
+    if (!rp6502_getchar(&p, endp))
+        return 1;
+    return 2;
+}
+
 int
 add_autopickup_exception(mapping)
 const char *mapping;
@@ -6114,11 +6146,11 @@ const char *mapping;
        for it, accepting whitespace but rejecting anything else unless it
        starts with '#" for a comment */
     end = '\0';
-    if ((n = sscanf(mapping, "\"<%253[^\"]\" %c", text, &end)) == 1
+    if ((n = ape_scan(mapping, "\"<", text, &end)) == 1
         || (n == 2 && end == '#')) {
         grab = TRUE;
-    } else if ((n = sscanf(mapping, "\">%253[^\"]\" %c", text, &end)) == 1
-               || (n = sscanf(mapping, "\"%253[^\"]\" %c", text, &end)) == 1
+    } else if ((n = ape_scan(mapping, "\">", text, &end)) == 1
+               || (n = ape_scan(mapping, "\"", text, &end)) == 1
                || (n == 2 && end == '#')) {
         grab = FALSE;
     } else {
@@ -6699,9 +6731,6 @@ static struct wc_Opt wc_options[] = {
     { MSG_ST("font_map"), WC_FONT_MAP },
     { MSG_ST("font_menu"), WC_FONT_MENU },
     { MSG_ST("font_message"), WC_FONT_MESSAGE },
-#if 0
-    {MSG_ST("perm_invent"), WC_PERM_INVENT},
-#endif
     { MSG_ST("font_size_map"), WC_FONTSIZ_MAP },
     { MSG_ST("font_size_menu"), WC_FONTSIZ_MENU },
     { MSG_ST("font_size_message"), WC_FONTSIZ_MESSAGE },

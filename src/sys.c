@@ -130,20 +130,7 @@ void
 sysopt_seduce_set(val)
 int val;
 {
-#if 0
-/*
- * Attack substitution is now done on the fly in getmattk(mhitu.c).
- */
-    struct attack *setval = val ? sa_yes : sa_no;
-    int x;
-
-    for (x = 0; x < NATTK; x++) {
-        mons[PM_INCUBUS].mattk[x] = setval[x];
-        mons[PM_SUCCUBUS].mattk[x] = setval[x];
-    }
-#else
     nhUse(val);
-#endif /*0*/
     return;
 }
 

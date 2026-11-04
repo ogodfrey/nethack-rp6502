@@ -6,6 +6,7 @@
 #include "hack.h"
 #include "lev.h"
 #include "dlb.h"
+#include "rp6502scan.h"
 
 /*      [note: this comment is fairly old, but still accurate for 3.1]
  * Rumors have been entirely rewritten to speed up the access.  This is
@@ -60,18 +61,25 @@ STATIC_OVL void
 init_rumors(fp)
 dlb *fp;
 {
-    static const char rumors_header[] = "%d,%ld,%lx;%d,%ld,%lx;0,0,%lx\n";
     int true_count, false_count; /* in file but not used here */
     unsigned long eof_offset;
     char line[BUFSZ];
+    const char *p;
+    int ok;
 
-    (void) dlb_fgets(line, sizeof line, fp); /* skip "don't edit" comment */
     (void) dlb_fgets(line, sizeof line, fp);
-    if (sscanf(line, rumors_header, &true_count, &true_rumor_size,
-               &true_rumor_start, &false_count, &false_rumor_size,
-               &false_rumor_start, &eof_offset) == 7
-        && true_rumor_size > 0L
-        && false_rumor_size > 0L) {
+    p = line;
+    /* format "%d,%ld,%lx;%d,%ld,%lx;0,0,%lx\n" */
+    ok = rp6502_getint(&p, &true_count) && rp6502_lit(&p, ',')
+         && rp6502_getlong(&p, &true_rumor_size) && rp6502_lit(&p, ',')
+         && rp6502_gethex(&p, &true_rumor_start) && rp6502_lit(&p, ';')
+         && rp6502_getint(&p, &false_count) && rp6502_lit(&p, ',')
+         && rp6502_getlong(&p, &false_rumor_size) && rp6502_lit(&p, ',')
+         && rp6502_gethex(&p, &false_rumor_start) && rp6502_lit(&p, ';')
+         && rp6502_lit(&p, '0') && rp6502_lit(&p, ',')
+         && rp6502_lit(&p, '0') && rp6502_lit(&p, ',')
+         && rp6502_gethex(&p, &eof_offset);
+    if (ok && true_rumor_size > 0L && false_rumor_size > 0L) {
         true_rumor_end = (long) true_rumor_start + true_rumor_size;
         /* assert( true_rumor_end == false_rumor_start ); */
         false_rumor_end = (long) false_rumor_start + false_rumor_size;
@@ -378,16 +386,19 @@ dlb *fp;
     register int i;
     char line[BUFSZ];
     int cnt = 0;
+    const char *p;
 
     /* this assumes we're only called once */
     (void) dlb_fgets(line, sizeof line, fp); /* skip "don't edit" comment*/
     (void) dlb_fgets(line, sizeof line, fp);
-    if (sscanf(line, "%5d\n", &cnt) == 1 && cnt > 0) {
+    p = line;
+    if (rp6502_getint(&p, &cnt) && cnt > 0) {
         oracle_cnt = (unsigned) cnt;
         oracle_loc = (unsigned long *) alloc((unsigned) cnt * sizeof(long));
         for (i = 0; i < cnt; i++) {
             (void) dlb_fgets(line, sizeof line, fp);
-            (void) sscanf(line, "%5lx\n", &oracle_loc[i]);
+            p = line;
+            (void) rp6502_gethex(&p, &oracle_loc[i]);
         }
     }
     return;

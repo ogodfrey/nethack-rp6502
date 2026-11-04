@@ -925,10 +925,6 @@ int dieroll;
                             break;
                         /* note: hp may be <= 0 even if munstoned==TRUE */
                         return (boolean) !DEADMONSTER(mon);
-#if 0
-                    } else if (touch_petrifies(mdat)) {
-                        ; /* maybe turn the corpse into a statue? */
-#endif
                     }
                     tmp = (obj->corpsenm >= LOW_PM ? pm_get(&mons[obj->corpsenm])->msize
                                                    : 0) + 1;
@@ -1557,13 +1553,6 @@ struct obj *otmp;
         || !touch_petrifies(&mons[otmp->corpsenm]) || Stone_resistance)
         return FALSE;
 
-#if 0   /* no poly_when_stoned() critter has theft capability */
-    if (poly_when_stoned(youmonst.data) && polymon(PM_STONE_GOLEM)) {
-        display_nhwindow(WIN_MESSAGE, FALSE);   /* --More-- */
-        return TRUE;
-    }
-#endif
-
     /* stealing this corpse is fatal... */
     instapetrify(corpse_xname(otmp, "stolen", CXN_ARTICLE));
     /* apparently wasn't fatal after all... */
@@ -1710,12 +1699,6 @@ int specialdmg; /* blessed and/or silver bonus against various things */
         mdef->mstun = 1;
         goto physical;
     case AD_LEGS:
-#if 0
-        if (u.ucancelled) {
-            tmp = 0;
-            break;
-        }
-#endif
         goto physical;
     case AD_WERE: /* no special effect on monsters */
     case AD_HEAL: /* likewise */

@@ -25,9 +25,6 @@ STATIC_DCL void FDECL(stripspe, (struct obj *));
 STATIC_DCL void FDECL(p_glow1, (struct obj *));
 STATIC_DCL void FDECL(p_glow2, (struct obj *, const char *));
 STATIC_DCL void FDECL(forget_single_object, (int));
-#if 0 /* not used */
-STATIC_DCL void FDECL(forget_objclass, (int));
-#endif
 STATIC_DCL void FDECL(randomize, (int *, int));
 STATIC_DCL void FDECL(forget, (int));
 STATIC_DCL int FDECL(maybe_tame, (struct monst *, struct obj *));
@@ -526,11 +523,6 @@ int curse_bless;
                 p_glow2(obj, NH_BLUE);
             else
                 p_glow1(obj);
-#if 0 /*[shop price doesn't vary by charge count]*/
-            /* update shop bill to reflect new higher price */
-            if (obj->unpaid)
-                alter_cost(obj, 0L);
-#endif
         }
 
     } else if (obj->oclass == RING_CLASS && oc_get(&objects[obj->otyp])->oc_charged) {
@@ -728,20 +720,6 @@ int obj_id;
 
     /* clear & free object names from matching inventory items too? */
 }
-
-#if 0 /* here if anyone wants it.... */
-/* Forget everything known about a particular object class. */
-STATIC_OVL void
-forget_objclass(oclass)
-int oclass;
-{
-    int i;
-
-    for (i = bases[oclass];
-         i < NUM_OBJECTS && oc_get(&objects[i])->oc_class == oclass; i++)
-        forget_single_object(i);
-}
-#endif
 
 /* randomize the given list of numbers  0 <= i < count */
 STATIC_OVL void

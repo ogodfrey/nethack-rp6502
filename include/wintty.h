@@ -124,13 +124,6 @@ E void NDECL(clear_screen);
 E void NDECL(home);
 E void NDECL(standoutbeg);
 E void NDECL(standoutend);
-#if 0
-E void NDECL(revbeg);
-E void NDECL(boldbeg);
-E void NDECL(blinkbeg);
-E void NDECL(dimbeg);
-E void NDECL(m_end);
-#endif
 E void NDECL(backsp);
 E void NDECL(graph_on);
 E void NDECL(graph_off);

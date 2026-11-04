@@ -1422,10 +1422,6 @@ docallcmd()
 
             if (!obj->dknown) {
                 You("would never recognize another one.");
-#if 0
-            } else if (!objtyp_is_callable(obj->otyp)) {
-                You("know those as well as you ever will.");
-#endif
             } else {
                 docall(obj);
             }

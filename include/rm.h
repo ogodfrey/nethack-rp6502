@@ -709,16 +709,7 @@ extern schar lastseentyp[COLNO][ROWNO]; /* last seen/touched dungeon typ */
 /*
  * Macros for encapsulation of level.monsters references.
  */
-#if 0
-#define MON_AT(x, y)                            \
-    (level.monsters[x][y] != (struct monst *) 0 \
-     && !(level.monsters[x][y])->mburied)
-#define MON_BURIED_AT(x, y)                     \
-    (level.monsters[x][y] != (struct monst *) 0 \
-     && (level.monsters[x][y])->mburied)
-#else   /* without 'mburied' */
 #define MON_AT(x, y) (level.monsters[x][y] != (struct monst *) 0)
-#endif
 #ifdef EXTRA_SANITY_CHECKS
 #define place_worm_seg(m, x, y) \
     do {                                                        \

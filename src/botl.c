@@ -268,16 +268,6 @@ int xlev;
     return (xlev <= 2) ? 0 : (xlev <= 30) ? ((xlev + 2) / 4) : 8;
 }
 
-#if 0 /* not currently needed */
-/* convert rank index (0..8) to experience level (1..30) */
-int
-rank_to_xlev(rank)
-int rank;
-{
-    return (rank <= 0) ? 1 : (rank <= 8) ? ((rank * 4) - 2) : 30;
-}
-#endif
-
 /* Rank titles are read from storage (see msg.h). The copy is kept here
    because MSGTXT is only valid for a few fetches, and the caller keeps the
    result. The longest title is 17 characters. */

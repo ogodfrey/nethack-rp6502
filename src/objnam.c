@@ -1189,10 +1189,6 @@ unsigned doname_flags;
             /* avoid having doname(corpse) consume an extra obuf */
             releaseobuf(cxstr);
         } else if (obj->otyp == EGG) {
-#if 0 /* corpses don't tell if they're stale either */
-            if (known && stale_egg(obj))
-                Strcat(prefix, "stale ");
-#endif
             if (omndx >= LOW_PM
                 && (known || (mvitals[omndx].mvflags & MV_KNOWS_EGG))) {
                 Strcat(prefix, pm_name(&mons[omndx]));
@@ -1871,30 +1867,6 @@ struct obj *obj;
     *s = highc(*s);
     return s;
 }
-
-#if 0 /* stalled-out work in progress */
-/* Doname2() for itemized buying of 'obj' from a shop */
-char *
-payDoname(obj)
-struct obj *obj;
-{
-    static const char and_contents[] = " and its contents";
-    char *p = doname(obj);
-
-    if (Is_container(obj) && !obj->cknown) {
-        if (obj->unpaid) {
-            if ((int) strlen(p) + sizeof and_contents - 1 < BUFSZ - PREFIX)
-                Strcat(p, and_contents);
-            *p = highc(*p);
-        } else {
-            p = strprepend(p, "Contents of ");
-        }
-    } else {
-        *p = highc(*p);
-    }
-    return p;
-}
-#endif /*0*/
 
 /* returns "[your ]xname(obj)" or "Foobar's xname(obj)" or "the xname(obj)" */
 char *

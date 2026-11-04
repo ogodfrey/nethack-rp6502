@@ -1387,10 +1387,6 @@ losespells()
         if (rn2(n - i) < nzap) {
             /* lose access to spell [i] */
             spellknow(i) = 0;
-#if 0
-            /* also forget its book */
-            forget_single_object(spellid(i));
-#endif
             /* and abuse wisdom */
             exercise(A_WIS, FALSE);
             /* there's now one less spell slated to be forgotten */

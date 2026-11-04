@@ -183,14 +183,6 @@ STATIC_OVL NEARDATA struct artifact artilist[] = {
       DFNS(AD_MAGM), NO_CARY, CONFLICT, A_LAWFUL, PM_CAVEMAN, NON_PM, 2500L,
       NO_COLOR),
 
-#if 0 /* OBSOLETE */
-A("The Palantir of Westernesse",        CRYSTAL_BALL,
-        (SPFX_NOGEN|SPFX_RESTR|SPFX_INTEL),
-                (SPFX_ESP|SPFX_REGEN|SPFX_HSPDAM), 0,
-        NO_ATTK,        NO_DFNS,        NO_CARY,
-        TAMING,         A_CHAOTIC, NON_PM , PM_ELF, 8000L, NO_COLOR ),
-#endif
-
     A("The Staff of Aesculapius", QUARTERSTAFF,
       (SPFX_NOGEN | SPFX_RESTR | SPFX_ATTK | SPFX_INTEL | SPFX_DRLI
        | SPFX_REGEN),

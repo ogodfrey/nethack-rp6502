@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "dlb.h"
+#include "rp6502scan.h"
 #if defined(VERSION_IN_DLB_FILENAME)
 #include "patchlevel.h"
 #endif
@@ -137,9 +138,15 @@ library *lp; /* library pointer to fill in */
     int i;
     char *sp;
     long liboffset, totalsize;
+    char line[BUFSZ];
+    const char *p;
 
-    if (fscanf(lp->fdata, "%ld %ld %ld %ld %ld\n", &lp->rev, &lp->nentries,
-               &lp->strsize, &liboffset, &totalsize) != 5)
+    if (!fgets(line, sizeof line, lp->fdata))
+        return FALSE;
+    p = line;
+    if (!rp6502_getlong(&p, &lp->rev) || !rp6502_getlong(&p, &lp->nentries)
+        || !rp6502_getlong(&p, &lp->strsize) || !rp6502_getlong(&p, &liboffset)
+        || !rp6502_getlong(&p, &totalsize))
         return FALSE;
     if (lp->rev > DLB_MAX_VERS || lp->rev < DLB_MIN_VERS)
         return FALSE;
@@ -147,11 +154,18 @@ library *lp; /* library pointer to fill in */
     lp->dir = (libdir *) alloc(lp->nentries * sizeof(libdir));
     lp->sspace = (char *) alloc(lp->strsize);
 
-    /* read in each directory entry */
+    /* read in each directory entry: handling char, name, offset */
     for (i = 0, sp = lp->sspace; i < lp->nentries; i++) {
+        int ok;
+
         lp->dir[i].fname = sp;
-        if (fscanf(lp->fdata, "%c%s %ld\n", &lp->dir[i].handling, sp,
-                   &lp->dir[i].foffset) != 3) {
+        ok = fgets(line, sizeof line, lp->fdata) != (char *) 0;
+        p = line;
+        if (ok)
+            ok = rp6502_getchar(&p, &lp->dir[i].handling)
+                 && rp6502_getword(&p, sp, (int) (lp->sspace + lp->strsize - sp))
+                 && rp6502_getlong(&p, &lp->dir[i].foffset);
+        if (!ok) {
             free((genericptr_t) lp->dir);
             free((genericptr_t) lp->sspace);
             lp->dir = (libdir *) 0;

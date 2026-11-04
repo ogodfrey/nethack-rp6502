@@ -370,10 +370,6 @@ char *outbuf;
         "parchment",
         "vellum",
         "cloth",
-#if 0
-        "canvas", "hardcover", /* not used */
-        "papyrus", /* not applicable--can't be produced via writing */
-#endif /*0*/
         0
     };
     const char *descr, *const *comp_p;

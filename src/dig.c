@@ -1635,12 +1635,6 @@ char *msg;
     } else if (ltyp == IRONBARS) {
         /* "set of iron bars" */
         Strcpy(msg, "The bars go much deeper than your pit.");
-#if 0
-    } else if (is_lava(cc->x, cc->y)) {
-    } else if (is_ice(cc->x, cc->y)) {
-    } else if (is_pool(cc->x, cc->y)) {
-    } else if (IS_GRAVE(ltyp)) {
-#endif
     } else if (IS_SINK(ltyp)) {
         Strcpy(msg, "A tangled mass of plumbing remains below the sink.");
         return FALSE;
@@ -1707,13 +1701,6 @@ schar filltyp;
                 x = t.tx + xdir[idx];
                 y = t.ty + ydir[idx];
                 t2 = t_at(x, y);
-#if 0
-                /* cannot do this back-check; liquid_flow()
-                 * called deltrap() which cleaned up the
-                 * conjoined fields on both pits.
-                 */
-                if (t2 && (t2->conjoined & (1 << ((idx + 4) % 8))))
-#endif
                 /* recursion */
                 pit_flow(t2, filltyp);
             }
@@ -1779,11 +1766,6 @@ buried_ball_to_punishment()
     ball = buried_ball(&cc);
     if (ball) {
         obj_extract_self(ball);
-#if 0
-        /* rusting buried metallic objects is not implemented yet */
-        if (ball->timed)
-            (void) stop_timer(RUST_METAL, obj_to_any(ball));
-#endif
         punish(ball); /* use ball as flag for unearthed buried ball */
         reset_utrap(FALSE);
         del_engr_at(cc.x, cc.y);
@@ -1802,11 +1784,6 @@ buried_ball_to_freedom()
     ball = buried_ball(&cc);
     if (ball) {
         obj_extract_self(ball);
-#if 0
-        /* rusting buried metallic objects is not implemented yet */
-        if (ball->timed)
-            (void) stop_timer(RUST_METAL, obj_to_any(ball));
-#endif
         place_object(ball, cc.x, cc.y);
         stackobj(ball);
         reset_utrap(TRUE);
@@ -1873,14 +1850,6 @@ boolean *dealloced;
                && !obj_resists(otmp, 5, 95)) {
         (void) start_timer((under_ice ? 0L : 250L) + (long) rnd(250),
                            TIMER_OBJECT, ROT_ORGANIC, obj_to_any(otmp));
-#if 0
-    /* rusting of buried metal not yet implemented */
-    } else if (is_rustprone(otmp)) {
-        (void) start_timer((long) rnd((otmp->otyp == HEAVY_IRON_BALL)
-                                         ? 1500
-                                         : 250),
-                           TIMER_OBJECT, RUST_METAL, obj_to_any(otmp));
-#endif
     }
     add_to_buried(otmp);
     return  otmp2;
@@ -2036,101 +2005,6 @@ long timeout;
     } else if (in_invent)
         update_inventory();
 }
-
-#if 0
-void
-bury_monst(mtmp)
-struct monst *mtmp;
-{
-    debugpline1("bury_monst: %s", mon_nam(mtmp));
-    if (canseemon(mtmp)) {
-        if (is_flyer(mtmp->data) || is_floater(mtmp->data)) {
-            pline_The("%s opens up, but %s is not swallowed!",
-                      surface(mtmp->mx, mtmp->my), mon_nam(mtmp));
-            return;
-        } else
-            pline_The("%s opens up and swallows %s!",
-                      surface(mtmp->mx, mtmp->my), mon_nam(mtmp));
-    }
-
-    mtmp->mburied = TRUE;
-    wakeup(mtmp, FALSE);       /* at least give it a chance :-) */
-    newsym(mtmp->mx, mtmp->my);
-}
-
-void
-bury_you()
-{
-    debugpline0("bury_you");
-    if (!Levitation && !Flying) {
-        if (u.uswallow)
-            You_feel("a sensation like falling into a trap!");
-        else
-            pline_The("%s opens beneath you and you fall in!",
-                      surface(u.ux, u.uy));
-
-        u.uburied = TRUE;
-        if (!Strangled && !Breathless)
-            Strangled = 6;
-        under_ground(1);
-    }
-}
-
-void
-unearth_you()
-{
-    debugpline0("unearth_you");
-    u.uburied = FALSE;
-    under_ground(0);
-    if (!uamul || uamul->otyp != AMULET_OF_STRANGULATION)
-        Strangled = 0;
-    vision_recalc(0);
-}
-
-void
-escape_tomb()
-{
-    debugpline0("escape_tomb");
-    if ((Teleportation || can_teleport(youmonst.data))
-        && (Teleport_control || rn2(3) < Luck+2)) {
-        You("attempt a teleport spell.");
-        (void) dotele(FALSE);        /* calls unearth_you() */
-    } else if (u.uburied) { /* still buried after 'port attempt */
-        boolean good;
-
-        if (amorphous(youmonst.data) || Passes_walls
-            || noncorporeal(youmonst.data)
-            || (unsolid(youmonst.data)
-                && youmonst.data != &mons[PM_WATER_ELEMENTAL])
-            || (tunnels(youmonst.data) && !needspick(youmonst.data))) {
-            You("%s up through the %s.",
-                (tunnels(youmonst.data) && !needspick(youmonst.data))
-                   ? "try to tunnel"
-                   : (amorphous(youmonst.data))
-                      ? "ooze"
-                      : "phase",
-                surface(u.ux, u.uy));
-
-            good = (tunnels(youmonst.data) && !needspick(youmonst.data))
-                      ? dighole(TRUE, FALSE, (coord *)0) : TRUE;
-            if (good)
-                unearth_you();
-        }
-    }
-}
-
-void
-bury_obj(otmp)
-struct obj *otmp;
-{
-    debugpline0("bury_obj");
-    if (cansee(otmp->ox, otmp->oy))
-        pline_The("objects on the %s tumble into a hole!",
-                  surface(otmp->ox, otmp->oy));
-
-    bury_objs(otmp->ox, otmp->oy);
-}
-#endif /*0*/
 
 #ifdef DEBUG
 /* bury everything at your loc and around */

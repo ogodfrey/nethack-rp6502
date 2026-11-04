@@ -37,14 +37,6 @@ STATIC_DCL void FDECL(deal_with_overcrowding, (struct monst *));
     (Is_rogue_level(&u.uz)            \
      || (level.flags.graveyard && is_undead(mdat) && rn2(3)))
 
-#if 0
-/* part of the original warning code which was replaced in 3.3.1 */
-const char *warnings[] = {
-    "white", "pink", "red", "ruby", "purple", "black"
-};
-#endif /* 0 */
-
-
 STATIC_OVL void
 sanity_check_single_mon(mtmp, chk_geno, msg)
 struct monst *mtmp;
@@ -63,12 +55,6 @@ const char *msg;
             mtmp->mnum = mndx;
         }
         if (DEADMONSTER(mtmp)) {
-#if 0
-            /* bad if not fmons list or if not vault guard */
-            if (strcmp(msg, "fmon") || !mtmp->isgd)
-                impossible("dead monster on %s; %s at <%d,%d>",
-                           msg, pm_name(&mons[mndx]), mtmp->mx, mtmp->my);
-#endif
             return;
         }
         if (chk_geno && (mvitals[mndx].mvflags & G_GENOD) != 0)
@@ -170,9 +156,6 @@ int mndx;
         break;
     case PM_VAMPIRE:
     case PM_VAMPIRE_LORD:
-#if 0 /* DEFERRED */
-    case PM_VAMPIRE_MAGE:
-#endif
     case PM_HUMAN_ZOMBIE:
     case PM_HUMAN_MUMMY:
         mndx = PM_HUMAN;
@@ -310,9 +293,6 @@ unsigned corpseflags;
     switch (mndx) {
     case PM_GRAY_DRAGON:
     case PM_SILVER_DRAGON:
-#if 0 /* DEFERRED */
-    case PM_SHIMMERING_DRAGON:
-#endif
     case PM_RED_DRAGON:
     case PM_ORANGE_DRAGON:
     case PM_WHITE_DRAGON:
@@ -2212,10 +2192,6 @@ struct monst *mdef;
                 setmnotwielded(mdef, obj);
             obj->owornmask = 0L;
             if (obj->otyp == BOULDER
-#if 0 /* monsters don't carry statues */
-                ||  (obj->otyp == STATUE
-                     && pm_get(&mons[obj->corpsenm])->msize >= pm_get(mdef->data)->msize)
-#endif
                 /* invocation tools resist even with 0% resistance */
                 || obj_resists(obj, 0, 0)) {
                 if (flooreffects(obj, x, y, "fall"))
@@ -3973,14 +3949,6 @@ struct obj *obj_list;
                  */
                 kill_egg(otmp);
             }
-#if 0 /* not used */
-        } else if (otmp->otyp == TIN) {
-            if (dead_species(otmp->corpsenm, FALSE))
-                otmp->corpsenm = NON_PM; /* empty tin */
-        } else if (otmp->otyp == CORPSE) {
-            if (dead_species(otmp->corpsenm, FALSE))
-                ; /* not yet implemented... */
-#endif
         } else if (Has_contents(otmp)) {
             kill_eggs(otmp->cobj);
         }

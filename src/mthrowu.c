@@ -354,10 +354,6 @@ boolean verbose;    /* give message(s) even when you can't see what happened */
         damage = dmgval(otmp, mtmp);
         if (otmp->otyp == ACID_VENOM && resists_acid(mtmp))
             damage = 0;
-#if 0 /* can't use this because we don't have the attacker */
-        if (is_orc(mtmp->data) && is_elf(?magr?))
-            damage++;
-#endif
         if (ismimic)
             seemimic(mtmp);
         mtmp->msleeping = 0;

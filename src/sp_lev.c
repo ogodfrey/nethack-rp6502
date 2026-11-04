@@ -33,9 +33,6 @@ STATIC_DCL struct splevstack *FDECL(splev_stack_reverse,
 STATIC_DCL struct opvar *FDECL(opvar_new_str, (char *));
 STATIC_DCL struct opvar *FDECL(opvar_new_int, (long));
 STATIC_DCL struct opvar *FDECL(opvar_new_coord, (int, int));
-#if 0
-STATIC_DCL struct opvar * FDECL(opvar_new_region, (int,int, int,int));
-#endif /*0*/
 STATIC_DCL struct opvar *FDECL(opvar_clone, (struct opvar *));
 STATIC_DCL struct opvar *FDECL(opvar_var_conversion, (struct sp_coder *,
                                                       struct opvar *));
@@ -161,9 +158,6 @@ STATIC_DCL void FDECL(spo_map, (struct sp_coder *));
 STATIC_DCL void FDECL(spo_jmp, (struct sp_coder *, sp_lev *));
 STATIC_DCL void FDECL(spo_conditional_jump, (struct sp_coder *, sp_lev *));
 STATIC_DCL void FDECL(spo_var_init, (struct sp_coder *));
-#if 0
-STATIC_DCL long FDECL(opvar_array_length, (struct sp_coder *));
-#endif /*0*/
 STATIC_DCL void FDECL(spo_shuffle_array, (struct sp_coder *));
 STATIC_DCL boolean FDECL(sp_level_coder, (sp_lev *));
 
@@ -389,19 +383,6 @@ int x, y;
     tmpov->vardata.l = SP_COORD_PACK(x, y);
     return tmpov;
 }
-
-#if 0
-struct opvar *
-opvar_new_region(x1,y1,x2,y2)
-     int x1,y1,x2,y2;
-{
-    struct opvar *tmpov = (struct opvar *) alloc(sizeof (struct opvar));
-
-    tmpov->spovartyp = SPOVAR_REGION;
-    tmpov->vardata.l = SP_REGION_PACK(x1,y1,x2,y2);
-    return tmpov;
-}
-#endif /*0*/
 
 void
 opvar_free_x(ov)
@@ -5217,44 +5198,6 @@ struct sp_coder *coder;
     opvar_free(arraylen);
 
 }
-
-#if 0
-STATIC_OVL long
-opvar_array_length(coder)
-struct sp_coder *coder;
-{
-    static const char nhFunc[] = "opvar_array_length";
-    struct opvar *vname;
-    struct splev_var *tmp;
-    long len = 0;
-
-    if (!coder)
-        return 0;
-
-    vname = splev_stack_pop(coder->stack);
-    if (!vname)
-        return 0;
-    if (vname->spovartyp != SPOVAR_VARIABLE)
-        goto pass;
-
-    tmp = coder->frame->variables;
-    while (tmp) {
-        if (!strcmp(tmp->name, OV_s(vname))) {
-            if ((tmp->svtyp & SPOVAR_ARRAY)) {
-                len = tmp->array_len;
-                if (len < 1)
-                    len = 0;
-            }
-            goto pass;
-        }
-        tmp = tmp->next;
-    }
-
-pass:
-    opvar_free(vname);
-    return len;
-}
-#endif /*0*/
 
 void
 spo_shuffle_array(coder)

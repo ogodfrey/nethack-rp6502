@@ -7,10 +7,6 @@
 #ifdef USE_ISAAC64
 #include "isaac64.h"
 
-#if 0
-static isaac64_ctx rng_state;
-#endif
-
 struct rnglist_t {
     int FDECL((*fn), (int));
     boolean init;

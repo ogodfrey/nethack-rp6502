@@ -865,10 +865,6 @@ boolean observed;
             ring->dknown = 1;
         else if (ring->dknown)
             makeknown(ringtype);
-#if 0 /* see learnwand() */
-        else
-            ring->eknown = 1;
-#endif
     }
 
     /* make enchantment of charged ring known (might be +0) and update

@@ -32,9 +32,6 @@ STATIC_DCL boolean FDECL(adj_nonconjoined_pit, (struct trap *));
 STATIC_DCL int FDECL(try_lift, (struct monst *, struct trap *, int,
                                 BOOLEAN_P));
 STATIC_DCL int FDECL(help_monster_out, (struct monst *, struct trap *));
-#if 0
-STATIC_DCL void FDECL(join_adjacent_pits, (struct trap *));
-#endif
 STATIC_DCL boolean FDECL(thitm, (int, struct monst *, struct obj *, int,
                                  BOOLEAN_P));
 STATIC_DCL void NDECL(maybe_finish_sokoban);
@@ -2872,10 +2869,6 @@ float_up()
                 body_part(LEG));
         }
         /* when still trapped, float_vs_flight() below will block levitation */
-#if 0
-    } else if (Is_waterlevel(&u.uz)) {
-        pline("It feels as though you've lost some weight.");
-#endif
     } else if (u.uinwater) {
         spoteffects(TRUE);
     } else if (u.uswallow) {
@@ -5086,34 +5079,6 @@ struct trap *adjtrap;
     }
     return FALSE;
 }
-
-#if 0
-/*
- * Mark all neighboring pits as conjoined pits.
- * (currently not called from anywhere)
- */
-STATIC_OVL void
-join_adjacent_pits(trap)
-struct trap *trap;
-{
-    struct trap *t;
-    int diridx, x, y;
-
-    if (!trap)
-        return;
-    for (diridx = 0; diridx < 8; ++diridx) {
-        x = trap->tx + xdir[diridx];
-        y = trap->ty + ydir[diridx];
-        if (isok(x, y)) {
-            if ((t = t_at(x, y)) != 0 && is_pit(t->ttyp)) {
-                trap->conjoined |= (1 << diridx);
-                join_adjacent_pits(t);
-            } else
-                trap->conjoined &= ~(1 << diridx);
-        }
-    }
-}
-#endif /*0*/
 
 /*
  * Returns TRUE if you escaped a pit and are standing on the precipice.

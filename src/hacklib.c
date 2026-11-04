@@ -259,10 +259,6 @@ char
 chrcasecpy(oc, nc)
 int oc, nc;
 {
-#if 0 /* this will be necessary if we switch to <ctype.h> */
-    oc = (int) (unsigned char) oc;
-    nc = (int) (unsigned char) nc;
-#endif
     if ('a' <= oc && oc <= 'z') {
         /* old char is lower case; if new char is upper case, downcase it */
         if ('A' <= nc && nc <= 'Z')
@@ -756,10 +752,6 @@ const char *sub;
     register int i, k;
 #define TABSIZ 0x20                  /* 0x40 would be case-sensitive */
     char tstr[TABSIZ], tsub[TABSIZ]; /* nibble count tables */
-#if 0
-    assert( (TABSIZ & ~(TABSIZ-1)) == TABSIZ ); /* must be exact power of 2 */
-    assert( &lowc != 0 );                       /* can't be unsafe macro */
-#endif
 
     /* special case: empty substring */
     if (!*sub)
@@ -943,26 +935,6 @@ getyear()
 {
     return (1900 + getlt()->tm_year);
 }
-
-#if 0
-/* This routine is no longer used since in 20YY it yields "1YYmmdd". */
-char *
-yymmdd(date)
-time_t date;
-{
-    Static char datestr[10];
-    struct tm *lt;
-
-    if (date == 0)
-        lt = getlt();
-    else
-        lt = localtime((LOCALTIME_type) &date);
-
-    Sprintf(datestr, "%02d%02d%02d",
-            lt->tm_year, lt->tm_mon + 1, lt->tm_mday);
-    return datestr;
-}
-#endif
 
 long
 yyyymmdd(date)

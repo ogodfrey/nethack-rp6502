@@ -970,37 +970,6 @@ int size; /* max value is less than 20 */
     return;
 }
 
-#if 0
-/*
- * odds_and_ends() was used for 3.6.0 and 3.6.1.
- * Schroedinger's Cat is handled differently as of 3.6.2.
- */
-STATIC_DCL boolean FDECL(odds_and_ends, (struct obj *, int));
-
-#define CAT_CHECK 2
-
-STATIC_OVL boolean
-odds_and_ends(list, what)
-struct obj *list;
-int what;
-{
-    struct obj *otmp;
-
-    for (otmp = list; otmp; otmp = otmp->nobj) {
-        switch (what) {
-        case CAT_CHECK: /* Schroedinger's Cat */
-            /* Ascending is deterministic */
-            if (SchroedingersBox(otmp))
-                return rn2(2);
-            break;
-        }
-        if (Has_contents(otmp))
-            return odds_and_ends(otmp->cobj, what);
-    }
-    return FALSE;
-}
-#endif
-
 /* deal with some objects which may be in an abnormal state at end of game */
 STATIC_OVL void
 done_object_cleanup()

@@ -3,8 +3,7 @@
 /* NetHack may be freely redistributed.  See license for details. */
 
 #include "hack.h"
-
-STATIC_DCL boolean FDECL(mon_is_gecko, (struct monst *));
+#include "rp6502scan.h"
 STATIC_DCL int FDECL(domonnoise, (struct monst *));
 STATIC_DCL int NDECL(dochat);
 STATIC_DCL int FDECL(mon_in_room, (struct monst *, int));
@@ -182,10 +181,6 @@ dosounds()
             if (DEADMONSTER(mtmp))
                 continue;
             if (is_mercenary(mtmp->data)
-#if 0 /* don't bother excluding these */
-                && !strstri(pm_name(mtmp->data), "watch")
-                && !strstri(pm_name(mtmp->data), "guard")
-#endif
                 && mon_in_room(mtmp, BARRACKS)
                 /* sleeping implies not-yet-disturbed (usually) */
                 && (mtmp->msleeping || ++count > 5)) {
@@ -744,10 +739,6 @@ register struct monst *mtmp;
         } else {
             if (ptr != &mons[PM_PRISONER])
                 verbl_msg = "This will teach you not to disturb me!";
-#if 0
-            else
-                verbl_msg = "??????????";
-#endif
         }
         break;
     case MS_BOAST: /* giants */
@@ -1114,6 +1105,34 @@ static audio_mapping *soundmap = 0;
 
 char *sounddir = ".";
 
+/* Stand-in for sscanf(mapping, "MESG \"%255[^\"]\"%*[\t ]\"%255[^\"]\" %d",
+ * ...) == 3. The blank run must be non-empty, as %*[\t ] requires. */
+static int
+sound_scan(p, text, filename, volume)
+const char *p;
+char *text;
+char *filename;
+int *volume;
+{
+    if (!rp6502_lit(&p, 'M') || !rp6502_lit(&p, 'E')
+        || !rp6502_lit(&p, 'S') || !rp6502_lit(&p, 'G'))
+        return 0;
+    rp6502_skipws(&p);
+    if (!rp6502_lit(&p, '"')
+        || !rp6502_getuntil(&p, '"', text, 256)
+        || !rp6502_lit(&p, '"'))
+        return 0;
+    if (*p != ' ' && *p != '\t')
+        return 0;
+    rp6502_skipblank(&p);
+    if (!rp6502_lit(&p, '"')
+        || !rp6502_getuntil(&p, '"', filename, 256)
+        || !rp6502_lit(&p, '"'))
+        return 0;
+    rp6502_skipws(&p);
+    return rp6502_getint(&p, volume);
+}
+
 /* adds a sound file mapping, returns 0 on failure, 1 on success */
 int
 add_sound_mapping(mapping)
@@ -1124,8 +1143,7 @@ const char *mapping;
     char filespec[256];
     int volume;
 
-    if (sscanf(mapping, "MESG \"%255[^\"]\"%*[\t ]\"%255[^\"]\" %d", text,
-               filename, &volume) == 3) {
+    if (sound_scan(mapping, text, filename, &volume)) {
         audio_mapping *new_map;
 
         if (strlen(sounddir) + strlen(filename) > 254) {

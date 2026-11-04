@@ -9,9 +9,6 @@
 
 /* ### alloc.c ### */
 
-#if 0
-E long *FDECL(alloc, (unsigned int));
-#endif
 E char *FDECL(fmt_ptr, (const genericptr));
 
 /* This next pre-processor directive covers almost the entire file,
@@ -338,13 +335,6 @@ E schar FDECL(fillholetyp, (int, int, BOOLEAN_P));
 E void FDECL(liquid_flow,
              (XCHAR_P, XCHAR_P, SCHAR_P, struct trap *, const char *));
 E boolean FDECL(conjoined_pits, (struct trap *, struct trap *, BOOLEAN_P));
-#if 0
-E void FDECL(bury_monst, (struct monst *));
-E void NDECL(bury_you);
-E void NDECL(unearth_you);
-E void NDECL(escape_tomb);
-E void FDECL(bury_obj, (struct obj *));
-#endif
 
 /* ### display.c ### */
 
@@ -961,9 +951,6 @@ E void FDECL(init_random, (int FDECL((*fn), (int))));
 E void FDECL(reseed_random, (int FDECL((*fn), (int))));
 E time_t NDECL(getnow);
 E int NDECL(getyear);
-#if 0
-E char *FDECL(yymmdd, (time_t));
-#endif
 E long FDECL(yyyymmdd, (time_t));
 E long FDECL(hhmmss, (time_t));
 E char *FDECL(yyyymmddhhmmss, (time_t));
@@ -2728,9 +2715,6 @@ E char *FDECL(vms_basename, (const char *));
 E unsigned long NDECL(init_broadcast_trapping);
 E unsigned long NDECL(enable_broadcast_trapping);
 E unsigned long NDECL(disable_broadcast_trapping);
-#if 0
-E struct mail_info *NDECL(parse_next_broadcast);
-#endif /*0*/
 
 /* ### vmsmain.c ### */
 

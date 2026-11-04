@@ -306,25 +306,6 @@ const char *str;
                     str = save_str;
                 }
                 break;
-#if 0
-            case 'S': /* symbol offset */
-                so = rndchk = dcount = 0;
-                for (++str; *str && ++dcount <= 4; ++str)
-                    if ((dp = index(hex, *str)) != 0)
-                        rndchk = (rndchk * 16) + ((int) (dp - hex) / 2);
-                    else
-                        break;
-                if (rndchk == context.rndencode) {
-                    dcount = 0;
-                    for (; *str && ++dcount <= 2; ++str)
-                        if ((dp = index(hex, *str)) != 0)
-                            so = (so * 16) + ((int) (dp - hex) / 2);
-                        else
-                            break;
-                }
-                *put++ = showsyms[so];
-                break;
-#endif
             case '\\':
                 break;
             case '\0':

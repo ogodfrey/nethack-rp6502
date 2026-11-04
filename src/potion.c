@@ -119,10 +119,6 @@ int type;
     struct kinfo *kptr;
     long old = Sick;
 
-#if 0   /* tell player even if hero is unconscious */
-    if (Unaware)
-        talk = FALSE;
-#endif
     if (xtime > 0L) {
         if (Sick_resistance)
             return;
@@ -175,10 +171,6 @@ const char *msg;
 {
     long old = Slimed;
 
-#if 0   /* tell player even if hero is unconscious */
-    if (Unaware)
-        msg = 0;
-#endif
     set_itimeout(&Slimed, xtime);
     if ((xtime != 0L) ^ (old != 0L)) {
         context.botl = TRUE;
@@ -206,10 +198,6 @@ const char *killername;
 {
     long old = Stoned;
 
-#if 0   /* tell player even if hero is unconscious */
-    if (Unaware)
-        msg = 0;
-#endif
     set_itimeout(&Stoned, xtime);
     if ((xtime != 0L) ^ (old != 0L)) {
         context.botl = TRUE;

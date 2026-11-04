@@ -2267,26 +2267,6 @@ struct obj *otmp;
     return;
 }
 
-#if 0
-/* intended for eating a spellbook while polymorphed, but not used;
-   "leather" applied to appearance, not composition, and has been
-   changed to "leathery" to reflect that */
-STATIC_DCL boolean FDECL(leather_cover, (struct obj *));
-
-STATIC_OVL boolean
-leather_cover(otmp)
-struct obj *otmp;
-{
-    const char *odesc = OBJ_DESCR(*oc_get(&objects[otmp->otyp]));
-
-    if (odesc && (otmp->oclass == SPBOOK_CLASS)) {
-        if (!strcmp(odesc, "leather"))
-            return TRUE;
-    }
-    return FALSE;
-}
-#endif
-
 /*
  * return 0 if the food was not dangerous.
  * return 1 if the food was dangerous and you chose to stop.

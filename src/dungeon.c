@@ -1620,25 +1620,6 @@ level_difficulty()
              * The same applies to Vlad's Tower, although the increment
              * there is inconsequential compared to overall depth.
              */
-#if 0
-        /*
-         * The inside of the Wizard's Tower is also effectively a
-         * builds-up area, reached from a portal an arbitrary distance
-         * below rather than stairs 1 level beneath the entry level.
-         */
-        else if (On_W_tower_level(&u.uz) && In_W_tower(some_X, some_Y, &u.uz))
-            res += (fakewiz1.dlev - u.uz.dlev);
-            /*
-             * Handling this properly would need more information here:
-             * an inside/outside flag, or coordinates to calculate it.
-             * Unfortunately level difficulty may be wanted before
-             * coordinates have been chosen so simply extending this
-             * routine to take extra arguments is not sufficient to cope.
-             * The difference beyond naive depth-from-surface is small
-             * relative to the overall depth, so just ignore complications
-             * posed by W_tower.
-             */
-#endif /*0*/
     }
     return (xchar) res;
 }
@@ -2532,25 +2513,6 @@ recalc_mapseen()
             }
 
             switch (lst_get(x, y)) {
-#if 0
-            case ICE:
-                count = mptr->feat.ice + 1;
-                if (count <= 3)
-                    mptr->feat.ice = count;
-                break;
-            case POOL:
-            case MOAT:
-            case WATER:
-                count = mptr->feat.water + 1;
-                if (count <= 3)
-                    mptr->feat.water = count;
-                break;
-            case LAVAPOOL:
-                count = mptr->feat.lava + 1;
-                if (count <= 3)
-                    mptr->feat.lava = count;
-                break;
-#endif
             case TREE:
                 count = mptr->feat.ntree + 1;
                 if (count <= 3)
@@ -2890,13 +2852,8 @@ char *outbuf;
 
 /* some utility macros for print_mapseen */
 #define TAB "   " /* three spaces */
-#if 0
-#define BULLET "" /* empty; otherwise output becomes cluttered */
-#define PREFIX TAB TAB BULLET
-#else                   /*!0*/
 /* K&R: don't require support for concatenation of adjacent string literals */
 #define PREFIX "      " /* two TABs + empty BULLET: six spaces */
-#endif
 #define COMMA (i++ > 0 ? ", " : PREFIX)
 /* "iterate" once; safe to use as ``if (cond) ADDTOBUF(); else whatever;'' */
 #define ADDNTOBUF(nam, var)                                                  \
@@ -3007,11 +2964,6 @@ boolean printdun;
         ADDNTOBUF("sink", mptr->feat.nsink);
         ADDNTOBUF("grave", mptr->feat.ngrave);
         ADDNTOBUF("tree", mptr->feat.ntree);
-#if 0
-        ADDTOBUF("water", mptr->feat.water);
-        ADDTOBUF("lava", mptr->feat.lava);
-        ADDTOBUF("ice", mptr->feat.ice);
-#endif
         /* capitalize afterwards */
         i = strlen(PREFIX);
         buf[i] = highc(buf[i]);

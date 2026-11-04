@@ -322,16 +322,6 @@ boolean devour;
         delobj(obj);
     }
 
-#if 0 /* pet is eating, so slime recovery is not feasible... */
-    /* turning into slime might be cureable */
-    if (slimer && munslime(mtmp, FALSE)) {
-        /* but the cure (fire directed at self) might be fatal */
-        if (DEADMONSTER(mtmp))
-            return 2;
-        slimer = FALSE; /* sliming is avoided, skip polymorph */
-    }
-#endif
-
     if (poly || slimer) {
         struct permonst *ptr = slimer ? &mons[PM_GREEN_SLIME] : 0;
 
@@ -945,13 +935,6 @@ int after; /* this is extra fast monster movement */
             return 2; /* current monster is gone */
         }
     }
-#if 0 /* [this is now handled in dochug()] */
-    if (!Conflict && !mtmp->mconf
-        && mtmp == u.ustuck && !sticks(youmonst.data)) {
-        unstuck(mtmp); /* swallowed case handled above */
-        You("get released!");
-    }
-#endif
     if (!nohands(mtmp->data) && !verysmall(mtmp->data)) {
         allowflags |= OPENDOOR;
         if (monhaskey(mtmp, TRUE))

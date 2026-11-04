@@ -225,9 +225,6 @@ register struct monst *mtmp;
         && (!Stealth || (mtmp->data == &mons[PM_ETTIN] && rn2(10)))
         && (!(pm_get(mtmp->data)->mlet == S_NYMPH
               || mtmp->data == &mons[PM_JABBERWOCK]
-#if 0 /* DEFERRED */
-              || mtmp->data == &mons[PM_VORPAL_JABBERWOCK]
-#endif
               || pm_get(mtmp->data)->mlet == S_LEPRECHAUN) || !rn2(50))
         && (Aggravate_monster
             || (pm_get(mtmp->data)->mlet == S_DOG || pm_get(mtmp->data)->mlet == S_HUMAN)

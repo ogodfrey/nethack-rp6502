@@ -4,6 +4,7 @@
 /* NetHack may be freely redistributed.  See license for details. */
 
 #include "hack.h"
+#include "rp6502scan.h"
 
 void
 newemin(mtmp)
@@ -324,8 +325,10 @@ struct monst *mtmp;
     long offer;
     long umoney = money_cnt(invent);
 
+    const char *bp = buf;
+
     getlin("How much will you offer?", buf);
-    if (sscanf(buf, "%ld", &offer) != 1)
+    if (!rp6502_getlong(&bp, &offer))
         offer = 0L;
 
     /*Michael Paddon -- fix for negative offer to monster*/
@@ -418,10 +421,6 @@ aligntyp atyp; /* A_NONE is used for 'any alignment' */
      * mkclass() won't pick them, but call it anyway in case either
      * aspect of that changes someday.]
      */
-#if 0
-    if (atyp == A_NEUTRAL)
-        return NON_PM;
-#endif
     ptr = mkclass_aligned(S_DEMON, 0, atyp);
     return (ptr && is_ndemon(ptr)) ? monsndx(ptr) : NON_PM;
 }

@@ -909,14 +909,8 @@ char *buf;
 
 #ifdef VPIX_MUSIC
 
-#if 0
-#include <sys/types.h>
-#include <sys/console.h>
-#include <sys/vtkd.h>
-#else
 #define KIOC ('K' << 8)
 #define KDMKTONE (KIOC | 8)
-#endif
 
 #define noDEBUG
 

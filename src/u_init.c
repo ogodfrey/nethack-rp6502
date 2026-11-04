@@ -596,27 +596,6 @@ u_init()
 
     u.uroleplay = tmpuroleplay; /* restore options set via rcfile */
 
-#if 0  /* documentation of more zero values as desirable */
-    u.usick_cause[0] = 0;
-    u.uluck  = u.moreluck = 0;
-    uarmu = 0;
-    uarm = uarmc = uarmh = uarms = uarmg = uarmf = 0;
-    uwep = uball = uchain = uleft = uright = 0;
-    uswapwep = uquiver = 0;
-    u.twoweap = 0;
-    u.ublessed = 0;                     /* not worthy yet */
-    u.ugangr   = 0;                     /* gods not angry */
-    u.ugifts   = 0;                     /* no divine gifts bestowed */
-    u.uevent.uhand_of_elbereth = 0;
-    u.uevent.uheard_tune = 0;
-    u.uevent.uopened_dbridge = 0;
-    u.uevent.udemigod = 0;              /* not a demi-god yet... */
-    u.udg_cnt = 0;
-    u.mh = u.mhmax = u.mtimedone = 0;
-    u.uz.dnum = u.uz0.dnum = 0;
-    u.utotype = 0;
-#endif /* 0 */
-
     u.uz.dlevel = 1;
     u.uz0.dlevel = 0;
     u.utolev = u.uz;

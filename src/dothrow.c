@@ -654,14 +654,6 @@ int x, y;
     }
 
     if ((mon = m_at(x, y)) != 0
-#if 0   /* we can't include these two exceptions unless we know we're
-         * going to end up past the current spot rather than on it;
-         * for that, we need to know that the range is not exhausted
-         * and also that the next spot doesn't contain an obstacle */
-        && !(mon->mundetected && hides_under(mon) && (Flying || Levitation))
-        && !(mon->mundetected && pm_get(mon->data)->mlet == S_EEL
-             && (Flying || Levitation || Wwalking))
-#endif
         ) {
         const char *mnam, *pronoun;
         int glyph = glyph_at(x, y);
