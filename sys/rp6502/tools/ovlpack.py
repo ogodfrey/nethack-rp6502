@@ -406,8 +406,9 @@ def cmd_stats(argv):
 def cmd_plan(argv):
     """plan ASMDIR OUTDIR SLOT_BYTES NSLOTS
 
-    Packs the functions into overlays of at most SLOT_BYTES, in source order
-    (modules in name order), so a module's functions tend to share overlays.
+    Packs the functions into overlays of at most SLOT_BYTES (first fit, in
+    source order: modules in name order, so a module's functions tend to share
+    overlays).
     The runtime (names starting with __) and main stay resident. A function
     larger than SLOT_BYTES is an error: it must be split or made resident.
     Writes OUTDIR/plan.json, which emit reads."""
@@ -429,18 +430,19 @@ def cmd_plan(argv):
             print('too big for a %d-byte slot: %6d %s/%s' %
                   (slot, it.size, it.mod, it.name))
         raise SystemExit('%d functions do not fit a slot' % len(too_big))
-    bins, cur, used, resident = [], [], 0, []
+    bins, fill, resident = [], [], []
     for it in items:
         if it.name.startswith('__') or it.name == 'main':
             resident.append(it)
             continue
-        if used + it.size > slot and cur:
-            bins.append(cur)
-            cur, used = [], 0
-        cur.append(it)
-        used += it.size
-    if cur:
-        bins.append(cur)
+        for i, used in enumerate(fill):
+            if used + it.size <= slot:
+                bins[i].append(it)
+                fill[i] += it.size
+                break
+        else:
+            bins.append([it])
+            fill.append(it.size)
     if len(bins) > 255:
         raise SystemExit('%d overlays; the directory holds 255' % len(bins))
     plan = {'nslots': nslots, 'slot_size': slot, 'file': 'nethack.ovl',

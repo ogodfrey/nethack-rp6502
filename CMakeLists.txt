@@ -99,13 +99,9 @@ if(DEFINED LLVM_MOS_PLATFORM)
     target_compile_options(nethack_objs PRIVATE -Oz -fno-inline -fno-lto
         -ffunction-sections -fdata-sections)
     if(RP6502_XRAM_TABLES)
-        # The two table sources define their arrays under RAM names, which
-        # only the image tools (xramtest) use, and the rest of the game sees
-        # the XRAM views.
-        set_source_files_properties(src/monst.c PROPERTIES COMPILE_DEFINITIONS
-            "RP6502_MONS_RAM;mons=rp6502_ram_mons")
-        set_source_files_properties(src/objects.c PROPERTIES COMPILE_DEFINITIONS
-            "RP6502_MONS_RAM;objects=rp6502_ram_objects")
+        # monst.c and objects.c drop their arrays in this configuration, so
+        # the game image has no RAM copy of mons[] or objects[]. The RAM
+        # copies are built only by the xram_monst/xram_objs image libraries.
         target_compile_definitions(nethack_objs PRIVATE RP6502_MONS_XRAM
             RP6502_LEV_XRAM)
     endif()

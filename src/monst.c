@@ -107,7 +107,22 @@ void NDECL(monst_init);
  * unconsciously. Use your common sense.
  */
 
-#ifndef SPLITMON_2
+/* With RP6502_MONS_XRAM the game has no RAM copy of mons[]; the table lives
+ * in XRAM and is reached through the macro in include/rp6502xram.h. */
+#if defined(RP6502_MONS_XRAM) && !defined(RP6502_MONS_RAM) && !defined(MONST_NAMES)
+#define MONS_NO_RAM_TABLE
+#endif
+
+/* Used by the mons[] body below and by sa_yes/sa_no after it, so they stay
+ * outside the MONS_NO_RAM_TABLE skip. */
+#define SEDUCTION_ATTACKS_YES                                     \
+    A(ATTK(AT_BITE, AD_SSEX, 0, 0), ATTK(AT_CLAW, AD_PHYS, 1, 3), \
+      ATTK(AT_CLAW, AD_PHYS, 1, 3), NO_ATTK, NO_ATTK, NO_ATTK)
+#define SEDUCTION_ATTACKS_NO                                      \
+    A(ATTK(AT_CLAW, AD_PHYS, 1, 3), ATTK(AT_CLAW, AD_PHYS, 1, 3), \
+      ATTK(AT_BITE, AD_DRLI, 2, 6), NO_ATTK, NO_ATTK, NO_ATTK)
+
+#if !defined(SPLITMON_2) && !defined(MONS_NO_RAM_TABLE)
 #ifdef MONST_NAMES
 const char *const mons_names[] = {
 #else
@@ -1394,7 +1409,7 @@ NEARDATA struct permonst mons[] = {
  * way.  --ERS
  */
 
-#ifndef SPLITMON_1
+#if !defined(SPLITMON_1) && !defined(MONS_NO_RAM_TABLE)
 #ifdef SPLITMON_2
 struct permonst _mons2[] = {
 #endif
@@ -2376,12 +2391,6 @@ struct permonst _mons2[] = {
         M3_INFRAVISIBLE | M3_INFRAVISION, 11, CLR_BLUE),
     /* standard demons & devils
      */
-#define SEDUCTION_ATTACKS_YES                                     \
-    A(ATTK(AT_BITE, AD_SSEX, 0, 0), ATTK(AT_CLAW, AD_PHYS, 1, 3), \
-      ATTK(AT_CLAW, AD_PHYS, 1, 3), NO_ATTK, NO_ATTK, NO_ATTK)
-#define SEDUCTION_ATTACKS_NO                                      \
-    A(ATTK(AT_CLAW, AD_PHYS, 1, 3), ATTK(AT_CLAW, AD_PHYS, 1, 3), \
-      ATTK(AT_BITE, AD_DRLI, 2, 6), NO_ATTK, NO_ATTK, NO_ATTK)
     MON("succubus", S_DEMON, LVL(6, 12, 0, 70, -9), (G_NOCORPSE | 1),
         SEDUCTION_ATTACKS_YES, SIZ(WT_HUMAN, 400, MS_SEDUCE, MZ_HUMAN),
         MR_FIRE | MR_POISON, 0, M1_HUMANOID | M1_FLY | M1_POIS,

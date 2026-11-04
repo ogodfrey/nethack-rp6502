@@ -1164,7 +1164,11 @@ OBJECT(OBJ(None, None),
 #undef OBJ
 #undef OBJECT
 #define OBJECTS_PASS_2_
+/* With RP6502_MONS_XRAM the game has no RAM copy of objects[] (see
+ * include/objclass.h); the table is reached through oc_get()/oc_put(). */
+#if !defined(RP6502_MONS_XRAM) || defined(RP6502_MONS_RAM)
 #include "objects.c"
+#endif
 
 /* clang-format on */
 /* *INDENT-ON* */
