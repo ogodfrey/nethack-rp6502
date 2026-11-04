@@ -187,7 +187,6 @@ if(DEFINED LLVM_MOS_PLATFORM)
     target_compile_definitions(nethack PRIVATE RP6502)
     target_compile_options(nethack PRIVATE -Oz -fno-inline -fno-lto
         -ffunction-sections -fdata-sections)
-    rp6502_executable(nethack DATA default RESET default)
     if(RP6502_XRAM_TABLES)
         target_sources(nethack PRIVATE sys/rp6502/rp6502xram.c
             sys/rp6502/rp6502lev.c)
@@ -196,7 +195,21 @@ if(DEFINED LLVM_MOS_PLATFORM)
         target_link_options(nethack PRIVATE -Wl,--defsym,objects=${OBJS_XRAM_ADDR})
         # The link map shows what the linker keeps from each module.
         target_link_options(nethack PRIVATE -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/nethack.map)
+        # The table images come from xramtest. They hold no pointers, so they
+        # match this program's layout too.
+        add_dependencies(nethack xramtest)
+        add_custom_command(TARGET nethack POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy
+                $<TARGET_FILE_DIR:xramtest>/mons.bin
+                $<TARGET_FILE_DIR:nethack>/mons.bin
+            COMMAND ${CMAKE_COMMAND} -E copy
+                $<TARGET_FILE_DIR:xramtest>/objects.bin
+                $<TARGET_FILE_DIR:nethack>/objects.bin
+            VERBATIM)
+        rp6502_byproduct(nethack XRAM(${MONS_XRAM_ADDR}) mons.bin)
+        rp6502_byproduct(nethack XRAM(${OBJS_XRAM_ADDR}) objects.bin)
     endif()
+    rp6502_executable(nethack DATA default RESET default)
 
     # Storage test for the message tables: msgtest reads every string through
     # msgfetch.c and prints a checksum. The tables are its ROM assets (see
