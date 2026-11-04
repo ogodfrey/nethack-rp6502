@@ -265,9 +265,12 @@ int indx, prev_result[];
 struct attack *alt_attk_buf;
 {
     struct permonst *mptr = magr->data;
-    struct attack attk_now = pm_get(mptr)->mattk[indx];
-    struct attack *attk = &attk_now;
+    struct attack *attk = alt_attk_buf;
     struct obj *weap = (magr == &youmonst) ? uwep : MON_WEP(magr);
+
+    /* the result must outlive this call, so it lives in the caller's buffer;
+       pm_get() copies are only valid for a few more pm_get() calls */
+    *alt_attk_buf = pm_get(mptr)->mattk[indx];
 
     /* honor SEDUCE=0 */
     if (!SYSOPT_SEDUCE) {
