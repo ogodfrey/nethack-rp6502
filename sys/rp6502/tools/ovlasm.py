@@ -12,7 +12,7 @@ reads these files; the object files are not used.
 import concurrent.futures
 import json
 import os
-import shlex
+import re
 import subprocess
 import sys
 
@@ -29,23 +29,14 @@ def module_name(output):
 
 
 def asm_command(entry, outdir):
-    args = shlex.split(entry['command'])
-    out = []
-    skip = False
-    for i, a in enumerate(args):
-        if skip:
-            skip = False
-            continue
-        if a == '-o':
-            skip = True
-            continue
-        if a == '-c' or a == entry['file']:
-            continue
-        out.append(a)
+    # The command is kept as the shell string CMake wrote (Windows paths and
+    # the .bat driver do not survive shlex); only the output and -c are swapped.
     name = module_name(entry['output'])
     path = os.path.join(outdir, name + '.s')
-    out += ['-S', '-o', path, entry['file']]
-    return out, path
+    cmd = re.sub(r' -o \S+', '', entry['command'], count=1)
+    cmd = re.sub(r' -c \S+', lambda _: ' -S -o "%s" "%s"' % (path, entry['file']),
+                 cmd, count=1)
+    return cmd, path
 
 
 def main():
@@ -60,7 +51,7 @@ def main():
 
     def run(job):
         argv, path, cwd = job
-        r = subprocess.run(argv, cwd=cwd, stdout=subprocess.PIPE,
+        r = subprocess.run(argv, cwd=cwd, shell=True, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT)
         return path, r.returncode, r.stdout.decode('utf-8', 'replace')
 

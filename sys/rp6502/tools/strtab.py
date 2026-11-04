@@ -69,7 +69,8 @@ def scan_quoted(text, i, quote):
     while True:
         c = text[j]
         if c == '\\':
-            j += 2
+            # A line continuation in a CRLF checkout escapes the CR+LF pair.
+            j += 3 if text[j + 1:j + 3] == '\r\n' else 2
         elif c == quote:
             return j + 1
         elif c == '\n':
