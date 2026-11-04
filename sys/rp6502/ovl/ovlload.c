@@ -24,12 +24,14 @@ extern uint8_t __ovl_slot_ovl[OVL_NSLOTS], __ovl_slot_pin[OVL_NSLOTS],
     __ovl_slot_age[OVL_NSLOTS];
 extern const uint8_t __ovl_slot_page[OVL_NSLOTS];
 extern uint8_t __ovl_clock, __ovl_cur, __ovl_sp;
+extern uint8_t __ovl_dtag[64];
 extern char __ovl_slot0[];
 extern char __ovl_dir_xram[]; /* an XRAM address, not a RAM one */
 
-unsigned long __ovl_loads, __ovl_forced;
+unsigned long __ovl_loads, __ovl_forced, __ovl_dmisses;
 
 static int ovl_fd = -1;
+static int dsc_fd = -1;
 
 void __ovl_panic(uint8_t code);
 
@@ -40,11 +42,16 @@ __ovl_init(void)
 
     for (i = 0; i < OVL_NSLOTS; i++)
         __ovl_slot_ovl[i] = 0xFF;
+    for (i = 0; i < 64; i++)
+        __ovl_dtag[i] = 0xFF;
     __ovl_cur = 0xFF;
     __ovl_sp = 0;
     ovl_fd = open("ROM:" OVL_FILE, O_RDONLY);
     if (ovl_fd < 0)
         __ovl_panic(2);
+    dsc_fd = open("ROM:" OVL_DESC_FILE, O_RDONLY);
+    if (dsc_fd < 0)
+        __ovl_panic(4);
 }
 
 uint8_t
@@ -113,13 +120,32 @@ __ovl_load(uint8_t id, uint8_t slot)
     __ovl_loads++;
 }
 
+/* Fill descriptor cache line `line` with block `blk`.  The tag is cleared
+   first so a failed read cannot leave a stale block looking valid. */
+void
+__ovl_dmiss(uint8_t blk, uint8_t line)
+{
+    off_t off = (off_t) blk * OVL_DESC_BLOCK_BYTES;
+
+    __ovl_dtag[line] = 0xFF;
+    if (lseek(dsc_fd, off, SEEK_SET) < 0
+        || read_xram(OVL_DCACHE_XRAM + (unsigned) line * 64,
+                     OVL_DESC_BLOCK_BYTES, dsc_fd)
+               != OVL_DESC_BLOCK_BYTES)
+        __ovl_panic(5);
+    __ovl_dtag[line] = blk;
+    __ovl_dmisses++;
+}
+
 void
 __ovl_panic(uint8_t code)
 {
     static const char *const why[] = { "?", "overlay stack overflow",
                                        "cannot open " OVL_FILE,
-                                       "cannot read " OVL_FILE };
+                                       "cannot read " OVL_FILE,
+                                       "cannot open " OVL_DESC_FILE,
+                                       "cannot read " OVL_DESC_FILE };
 
-    printf("\r\noverlay manager: %s\r\n", why[code < 4 ? code : 0]);
+    printf("\r\noverlay manager: %s\r\n", why[code < 6 ? code : 0]);
     exit(1);
 }

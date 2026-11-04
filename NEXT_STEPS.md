@@ -147,12 +147,19 @@ build/ovl/asm-xram`, then `ovlpack.py stats`):
 - `ovlpack.py plan ASMDIR OUTDIR SLOT_BYTES NSLOTS` (new) packs functions in
   source order into overlays. With 24 KB slots it makes 123 overlays and
   keeps only `main` and the `__` runtime resident. `emit` runs on it.
-- `link` fails: the packer emits 2,638 descriptors (3 bytes each, 7.9 KB),
-  placed at $F000, but only about 5 KB of XRAM is free there ($EC30 to
-  $FFFF after the tables). The `.short` addresses wrap. Descriptors are needed
-  for every cross-overlay call target and every address-taken function, so a
-  call-graph-aware plan (PROFILE=1 host cgprof edges) should cut them. The
-  planner ignores the call graph yet.
+- Descriptors (2,810 at 3 bytes, about 8.4 KB) no longer need XRAM. They sit
+  in a ROM file (`nethack.dsc`) in blocks of 21 (134 blocks), and a 4 KB XRAM
+  cache at $F000 holds 64 lines of 64 bytes, direct-mapped by block number.
+  A miss reads one block through `lseek`/`read_xram`. Each call site encodes
+  `.byte BLK, OFF`. Verified in the emulator on the test plan (2 and 1 slots,
+  with 21 and 2 descriptors per block). The conflict path (blocks b and b+64
+  share a line) is not exercised by the test, and miss latency is unmeasured.
+- Real-game link with 2 slots of 12288 bytes (`plan ... 12288 2`): emit and the
+  descriptor build succeed; `link` now fails only on RAM overflow (`.data`
+  +18.7 KB, `.bss` +84 KB, `.noinit` +111 KB), which is the known budget
+  problem. `emit` rejects slot tables whose page offsets exceed a byte.
+- The planner still ignores the call graph. A PROFILE=1 cgprof input could
+  reduce descriptor count further, but it is no longer required to fit XRAM.
 - Still open: the call-graph input, a smaller descriptor encoding or a
   smaller count, splitting the largest functions to shrink the slot, and the
   static-data moves listed under priority 3.

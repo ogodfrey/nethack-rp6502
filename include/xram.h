@@ -14,7 +14,8 @@
  *   $D880-$DF0F  vision clear map 21 x 80 bytes (vision.c, vcl_*)
  *   $DF10-$E59F  LOS left pointers 21 x 80 bytes (vision.c, lpt_*)
  *   $E5A0-$EC2F  LOS right pointers 21 x 80 bytes (vision.c, rpt_*)
- *   $F000-$FFFF  overlay descriptor, see ovlpack.py (3 bytes per entry)
+ *   $F000-$FFFF  overlay descriptor cache: 64 lines x 64 bytes, filled from
+ *                nethack.dsc (see ovlpack.py, ovlload.c __ovl_dmiss)
  * The SDK does not reserve XRAM; a device (keyboard, sound, video) needs its
  * own area here before the program maps it.
  */
@@ -37,7 +38,8 @@
 #define VCL_XRAM_ADDR 0xD880
 #define LPT_XRAM_ADDR 0xDF10
 #define RPT_XRAM_ADDR 0xE5A0
-/* Overlay runtime: descriptor and directory (the packer's defaults). */
+/* Overlay runtime: descriptor cache base and directory (the packer's
+ * defaults).  The cache is 4 KB; OVL_DESC_XRAM must match the plan. */
 #define OVL_DESC_XRAM 0xF000
 #define OVL_DIR_XRAM 0x0000
 

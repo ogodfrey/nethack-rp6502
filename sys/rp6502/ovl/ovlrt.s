@@ -9,16 +9,22 @@
 ; overlay is rewritten by ovlpack.py to
 ;
 ;       jsr __ovl_far
-;       .short DESC                     ; XRAM address of the descriptor
+;       .byte BLK, OFF                  ; descriptor block and offset
 ;
 ; and every function whose address is taken outside its own overlay gets a
 ; 5-byte thunk in resident RAM, whose address is the function's address
 ; everywhere else (so function pointers stay valid and unique):
 ;
 ;       __ovt_<name>:  jsr __ovl_thunk
-;                      .short DESC
+;                      .byte BLK, OFF
 ;
-; The descriptor of a function is 3 bytes in XRAM:
+; Descriptors are not kept in RAM or XRAM in full.  The file nethack.dsc
+; (a ROM asset) holds them in blocks of OVL_DESC_PER_BLOCK, each block
+; OVL_DESC_BLOCK_BYTES long, so block BLK is at file offset BLK * block size.
+; A block is read into one 64-byte line of a direct-mapped cache in XRAM
+; at OVL_DCACHE_XRAM (4 KB, 64 lines); line = BLK & 63, and __ovl_dtag
+; holds the block each line holds ($FF when empty).  The descriptor of a
+; function is 3 bytes:
 ;
 ;       .byte overlay id, entry lo, entry hi    (entry as linked in slot 0)
 ;
@@ -38,8 +44,10 @@
 ; on the fast path, and are saved around the C loader on the slow path.
 ; RIA portal 1 belongs to the overlay manager.
 ;
-; ovlpack.py generates ovlcfg.inc (OVL_NSLOTS, OVL_DEPTH) and defines
-; __ovl_slot_page (per slot, the page offset from slot 0).
+; ovlpack.py generates ovlcfg.inc (OVL_NSLOTS, OVL_DEPTH, OVL_DCACHE_HI)
+; and defines __ovl_slot_page (per slot, the page offset from slot 0).
+; The descriptor cache is page aligned, so a cache address is
+; (OVL_DCACHE_HI + line / 4, (line & 3) * 64 + 3 * index).
 
 .include "imag.inc"
 .include "ovlcfg.inc"
@@ -59,13 +67,16 @@ __ovl_cur:   .zero 1        ; slot of the running overlay, $FF for none
 __ovl_clock: .zero 1
 
 .section .bss.ovl,"aw",@nobits
-.globl __ovl_slot_ovl, __ovl_slot_pin, __ovl_slot_age
+.globl __ovl_slot_ovl, __ovl_slot_pin, __ovl_slot_age, __ovl_dtag
 __ovl_stk:      .zero OVL_DEPTH        ; saved __ovl_cur
 __ovl_stk_id:   .zero OVL_DEPTH        ; overlay that was in that slot
 __ovl_slot_ovl: .zero OVL_NSLOTS       ; overlay in each slot, $FF empty
 __ovl_slot_pin: .zero OVL_NSLOTS       ; overlay stack entries per slot
 __ovl_slot_age: .zero OVL_NSLOTS       ; __ovl_clock at last entry
 __ovl_save:     .zero 18               ; __rc2..__rc19 around the C loader
+__ovl_blk:      .zero 1                ; descriptor block of the call
+__ovl_off:      .zero 1                ; descriptor offset within the block
+__ovl_dtag:     .zero 64               ; block held by each cache line, $FF empty
 
 .section .text.__ovl_far,"ax",@progbits
 .globl __ovl_far, __ovl_thunk
@@ -96,18 +107,11 @@ __ovl_thunk:
     sta __ovl_tgt+1
 1:  ldy #1
     lda (__ovl_tgt),y
-    sta RIA_ADDR1
+    sta __ovl_blk
     iny
     lda (__ovl_tgt),y
-    sta RIA_ADDR1+1
-    lda #1
-    sta RIA_STEP1
-    lda RIA_RW1
-    sta __ovl_id
-    lda RIA_RW1
-    sta __ovl_tgt
-    lda RIA_RW1
-    sta __ovl_tgt+1
+    sta __ovl_off
+    jsr __ovl_desc              ; id in __ovl_id, entry in __ovl_tgt
 
     ldy __ovl_sp                ; push the current overlay and pin it
     cpy #OVL_DEPTH
@@ -153,6 +157,56 @@ __ovl_thunk:
     jmp __ovl_panic
 .size __ovl_far, .-__ovl_far
 
+; Reads the descriptor (__ovl_blk, __ovl_off) into __ovl_id and __ovl_tgt,
+; first loading its block into the cache if the line holds another block.
+; The cache address is (OVL_DCACHE_HI + line / 4, (line & 3) * 64 + off);
+; line & 3 = blk & 3 and line / 4 = (blk / 4) & 15.
+.section .text.__ovl_desc,"ax",@progbits
+.type __ovl_desc,@function
+__ovl_desc:
+    lda __ovl_blk
+    and #63
+    tax                         ; X = cache line
+    lda __ovl_dtag,x
+    cmp __ovl_blk
+    beq .Lovl_dhit
+    jsr .Lovl_dmiss             ; X = line
+.Lovl_dhit:
+    lda __ovl_blk
+    asl
+    asl
+    asl
+    asl
+    asl
+    asl
+    and #$C0
+    ora __ovl_off
+    sta RIA_ADDR1
+    lda __ovl_blk
+    lsr
+    lsr
+    and #15
+    clc
+    adc #OVL_DCACHE_HI
+    sta RIA_ADDR1+1
+    lda #1
+    sta RIA_STEP1
+    lda RIA_RW1
+    sta __ovl_id
+    lda RIA_RW1
+    sta __ovl_tgt
+    lda RIA_RW1
+    sta __ovl_tgt+1
+    rts
+.size __ovl_desc, .-__ovl_desc
+
+; Loads block __ovl_blk into cache line X (C: __ovl_dmiss(blk, line)).
+.Lovl_dmiss:
+    jsr .Lovl_save
+    lda __ovl_blk
+    jsr __ovl_dmiss
+    jmp .Lovl_restore
+
 .section .text.__ovl_ret,"ax",@progbits
 .type __ovl_ret,@function
 __ovl_ret:
@@ -192,11 +246,7 @@ __ovl_reload:
     pha
     lda __ovl_id                ; __ovl_load(id = A, slot = X)
     jsr __ovl_load
-    ldy #17
-1:  lda __ovl_save,y
-    sta __rc2,y
-    dey
-    bpl 1b
+    jsr .Lovl_restore
     pla
     tax
     rts
@@ -204,6 +254,13 @@ __ovl_reload:
     ldy #17
 1:  lda __rc2,y
     sta __ovl_save,y
+    dey
+    bpl 1b
+    rts
+.Lovl_restore:
+    ldy #17
+1:  lda __ovl_save,y
+    sta __rc2,y
     dey
     bpl 1b
     rts

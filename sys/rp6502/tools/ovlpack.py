@@ -568,16 +568,19 @@ class Emitter:
         self.thunks = {}        # id(item) -> item
         self.undef = set()      # resident symbols the overlays need
 
-    def desc_addr(self, t):
+    def desc_ref(self, t):
+        """(block, offset) of t's descriptor in the paged descriptor file."""
         k = id(t)
         if k not in self.desc:
             self.desc[k] = len(self.desc_items)
             self.desc_items.append(t)
-        return self.cfg['desc_xram'] + 3 * self.desc[k]
+        i = self.desc[k]
+        per = self.cfg['desc_per_block']
+        return i // per, 3 * (i % per)
 
     def thunk(self, t):
         self.thunks[id(t)] = t
-        self.desc_addr(t)
+        self.desc_ref(t)
         return '__ovt_' + t.gname
 
     def rewrite(self, it, unit, local_names):
@@ -609,7 +612,7 @@ class Emitter:
                     if t is not None and t.kind == 'text' and \
                             t.unit != RESIDENT and t.unit != unit:
                         out.append('\tjsr\t__ovl_far')
-                        out.append('\t.short\t%d' % self.desc_addr(t))
+                        out.append('\t.byte\t%d, %d' % self.desc_ref(t))
                         if op == 'jmp':
                             out.append('\trts')
                         continue
@@ -680,8 +683,14 @@ def cmd_emit(argv):
     asmdir, planfile, out = argv[0], argv[1], argv[2]
     with open(planfile) as f:
         plan = json.load(f)
+    # desc_xram is the base of the 4 KB descriptor cache, not the table.
     cfg = {'desc_xram': int(str(plan.get('desc_xram', 0xF000)), 0),
-           'dir_xram': int(str(plan.get('dir_xram', 0x0000)), 0)}
+           'dir_xram': int(str(plan.get('dir_xram', 0x0000)), 0),
+           'desc_per_block': int(plan.get('desc_per_block', 21))}
+    if not 1 <= cfg['desc_per_block'] <= 21:
+        sys.exit('desc_per_block must be 1..21 (3 bytes each, 64-byte line)')
+    if cfg['desc_xram'] & 0xFF or (cfg['desc_xram'] >> 8) + 0x10 > 0x100:
+        sys.exit('desc_xram must be page aligned with 4 KB below $10000')
     prog = Program(load_modules(asmdir))
     ovls = load_plan(prog, plan)
     assign_rodata(prog)
@@ -690,6 +699,8 @@ def cmd_emit(argv):
     meta = {'overlays': [], 'nslots': plan['nslots'],
             'slot_size': plan.get('slot_size', 0),
             'desc_xram': cfg['desc_xram'], 'dir_xram': cfg['dir_xram'],
+            'desc_per_block': cfg['desc_per_block'],
+            'desc_file': plan.get('desc_file', 'nethack.dsc'),
             'file': plan.get('file', 'nethack.ovl')}
     for i, items in enumerate(ovls):
         ro = rodata_closure(prog, items)
@@ -703,9 +714,10 @@ def cmd_emit(argv):
     nslots = plan['nslots']
     extra = ['', '\t.section\t.text.__ovl_thunks,"ax",@progbits']
     for t in sorted(em.thunks.values(), key=lambda t: t.gname):
+        blk, off = em.desc_ref(t)
         extra += ['\t.globl\t__ovt_%s' % t.gname, '__ovt_%s:' % t.gname,
                   '\tjsr\t__ovl_thunk',
-                  '\t.short\t%d' % (cfg['desc_xram'] + 3 * em.desc[id(t)])]
+                  '\t.byte\t%d, %d' % (blk, off)]
     extra += ['', '\t.globl\t__ovl_dir_xram',
               '__ovl_dir_xram = %d' % cfg['dir_xram']]
     for c in sorted(prog.crt):
@@ -717,8 +729,12 @@ def cmd_emit(argv):
     with open(os.path.join(out, 'ovlmeta.json'), 'w') as f:
         json.dump(meta, f, indent=1)
     with open(os.path.join(out, 'ovlcfg.h'), 'w') as f:
-        f.write('#define OVL_NSLOTS %d\n#define OVL_FILE "%s"\n' %
-                (nslots, meta['file']))
+        f.write('#define OVL_NSLOTS %d\n#define OVL_FILE "%s"\n'
+                '#define OVL_DESC_FILE "%s"\n#define OVL_DESC_PER_BLOCK %d\n'
+                '#define OVL_DESC_BLOCK_BYTES %d\n#define OVL_DCACHE_XRAM 0x%x\n' %
+                (nslots, meta['file'], meta['desc_file'],
+                 meta['desc_per_block'], 3 * meta['desc_per_block'],
+                 meta['desc_xram']))
     nres = sum(1 for it in res if it.kind == 'text')
     print('%d overlays, %d resident functions, %d descriptors, %d thunks' %
           (len(ovls), nres, len(em.desc_items), len(em.thunks)))
@@ -792,7 +808,11 @@ def cmd_link(argv):
         sizes.append(n)
     slot = meta['slot_size'] or (max(sizes) + 255) // 256 * 256
     with open(os.path.join(out, 'ovlcfg.inc'), 'w') as f:
-        f.write('OVL_NSLOTS = %d\nOVL_DEPTH = %d\n' % (nslots, 64))
+        f.write('OVL_NSLOTS = %d\nOVL_DEPTH = %d\nOVL_DCACHE_HI = $%02X\n' %
+                (nslots, 64, meta['desc_xram'] >> 8))
+    if (nslots - 1) * slot // 256 > 255:
+        sys.exit('%d slots of %d bytes: slot page offsets must fit a byte'
+                 % (nslots, slot))
     with open(os.path.join(out, 'slots.s'), 'w') as f:
         f.write('\t.section\t.noinit.__ovl_slots,"aw",@nobits\n'
                 '\t.p2align\t8\n\t.globl\t__ovl_slot0\n__ovl_slot0:\n'
@@ -863,33 +883,41 @@ def cmd_link(argv):
         blob += a
         for k in rel:
             blob += struct.pack('<H', k)
+    # Descriptors are stored in blocks of desc_per_block entries, each block
+    # padded to 3 * desc_per_block bytes, so one block read fills one
+    # 64-byte cache line.
+    per = meta['desc_per_block']
+    blkbytes = 3 * per
+    nblocks = (len(meta['desc']) + per - 1) // per
+    if nblocks > 255:  # 0xFF is the empty tag in __ovl_dtag
+        sys.exit('%d descriptor blocks: block id must fit in a byte'
+                 % nblocks)
     desc = bytearray()
-    for name, unit in meta['desc']:
-        e = entries[name] - slot0
-        desc += bytes([unit, e & 0xFF, e >> 8])
-    # The directory lives in $0000-$0FFF and the descriptor in the top of
-    # XRAM, above the level map (see include/xram.h).
+    for b in range(nblocks):
+        chunk = bytearray()
+        for name, unit in meta['desc'][b * per:(b + 1) * per]:
+            e = entries[name] - slot0
+            chunk += bytes([unit, e & 0xFF, e >> 8])
+        desc += chunk.ljust(blkbytes, b'\0')
+    # The directory lives in $0000-$0FFF (see include/xram.h).
     if meta['dir_xram'] + len(dirs) > 0x1000:
         sys.exit('overlay directory (%d bytes) does not fit at $%04X'
                  % (len(dirs), meta['dir_xram']))
-    if meta['desc_xram'] + len(desc) > 0x10000:
-        sys.exit('overlay descriptor (%d bytes) does not fit at $%04X'
-                 % (len(desc), meta['desc_xram']))
-    for name, data in ((meta['file'], blob), ('ovldesc.bin', desc),
+    for name, data in ((meta['file'], blob), (meta['desc_file'], desc),
                        ('ovldir.bin', dirs)):
         with open(os.path.join(out, name), 'wb') as f:
             f.write(data)
     with open(exe, 'rb') as f:
         rsize = len(f.read())
     print('resident %d bytes, slot0 $%04X, %d slots x %d, overlays %d '
-          '(largest %d), file %d bytes' % (rsize, slot0, nslots, slot, novl,
-                                           max(sizes) if sizes else 0,
-                                           len(blob)))
-    # The ROM: program, overlay file asset, XRAM tables.
+          '(largest %d), file %d bytes, %d descriptor blocks' %
+          (rsize, slot0, nslots, slot, novl, max(sizes) if sizes else 0,
+           len(blob), nblocks))
+    # The ROM: program, overlay and descriptor file assets, directory in XRAM.
     tools = os.path.join(here, '..', '..', '..', 'tools', 'rp6502.py')
     parts = []
     for name, addr in ((meta['file'], meta['file']),
-                       ('ovldesc.bin', 'XRAM(0x%x)' % meta['desc_xram']),
+                       (meta['desc_file'], meta['desc_file']),
                        ('ovldir.bin', 'XRAM(0x%x)' % meta['dir_xram'])):
         rom = os.path.join(out, name + '.rp6502')
         run([sys.executable, tools, 'create', '-a', addr, '-o', rom,
