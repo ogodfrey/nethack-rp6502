@@ -674,6 +674,18 @@ static NEARDATA const char indigestion[] = { BALL_CLASS, ROCK_CLASS, 0 };
 static NEARDATA const char boulder_class[] = { ROCK_CLASS, 0 };
 static NEARDATA const char gem_class[] = { GEM_CLASS, 0 };
 
+struct mmove_state {
+    struct monst *mtmp;
+    struct permonst *ptr;
+    schar mmoved;
+    xchar nix, niy;
+    int omx, omy;
+    boolean sawmon, can_tunnel, can_open, can_unlock, setlikes;
+    boolean likegold, likegems, likeobjs, likemagic, likerock, uses_items,
+            conceals;
+};
+STATIC_DCL int FDECL(m_move_post, (struct mmove_state *));
+
 boolean
 itsstuck(mtmp)
 register struct monst *mtmp;
@@ -1259,6 +1271,49 @@ register int after;
             worm_nomove(mtmp);
     }
  postmov:
+    {
+        struct mmove_state s;
+
+        s.mtmp = mtmp;
+        s.ptr = ptr;
+        s.mmoved = mmoved;
+        s.nix = nix;
+        s.niy = niy;
+        s.omx = omx;
+        s.omy = omy;
+        s.sawmon = sawmon;
+        s.can_tunnel = can_tunnel;
+        s.can_open = can_open;
+        s.can_unlock = can_unlock;
+        s.setlikes = setlikes;
+        s.likegold = likegold;
+        s.likegems = likegems;
+        s.likeobjs = likeobjs;
+        s.likemagic = likemagic;
+        s.likerock = likerock;
+        s.uses_items = uses_items;
+        s.conceals = conceals;
+        return m_move_post(&s);
+    }
+}
+
+STATIC_OVL int
+m_move_post(s)
+struct mmove_state *s;
+{
+    struct monst *mtmp = s->mtmp;
+    struct permonst *ptr = s->ptr;
+    schar mmoved = s->mmoved;
+    xchar nix = s->nix, niy = s->niy;
+    int omx = s->omx, omy = s->omy;
+    boolean sawmon = s->sawmon, can_tunnel = s->can_tunnel,
+            can_open = s->can_open, can_unlock = s->can_unlock,
+            setlikes = s->setlikes;
+    boolean likegold = s->likegold, likegems = s->likegems,
+            likeobjs = s->likeobjs, likemagic = s->likemagic,
+            likerock = s->likerock, uses_items = s->uses_items,
+            conceals = s->conceals;
+
     if (mmoved == 1 || mmoved == 3) {
         boolean canseeit = cansee(mtmp->mx, mtmp->my);
 

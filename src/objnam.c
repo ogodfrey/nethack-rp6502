@@ -2932,6 +2932,26 @@ char oclass;
     return (int) rnd_otyp_by_namedesc("shiny", oclass, 0);
 }
 
+/* parsed request handed from readobjnam() to readobjnam_rest() */
+struct robj_state {
+    int cnt, spe, spesgn, typ, very, rechrg;
+    int blessed, uncursed, iscursed, ispoisoned, isgreased;
+    int eroded, eroded2, erodeproof, locked, unlocked, broken;
+    int halfeaten, mntmp, contents;
+    int islit, ishistoric, isdiluted, trapped;
+    int tvariety, wetness, gsize, ftype;
+    char oclass;
+    const char *name;
+    /* parse-phase strings and counters handed to readobjnam_match() */
+    char *bp, *p, *un, *dn, *actualn, *origbp, *fruitbuf;
+    int i, unlabeled;
+};
+/* where readobjnam_match() resumes in its name-matching code */
+enum robj_entry { RO_RETRY, RO_SRCH, RO_WIZTRAP, RO_ANY, RO_TYPFND };
+static int readobjnam_strip(struct robj_state *);
+static struct obj *readobjnam_match(struct robj_state *, int);
+static struct obj *readobjnam_rest(struct robj_state *);
+
 /*
  * Return something wished for.  Specifying a null pointer for
  * the user request string results in a random object.  Otherwise,
@@ -2946,7 +2966,6 @@ struct obj *no_wish;
 {
     register char *p;
     register int i;
-    register struct obj *otmp;
     int cnt, spe, spesgn, typ, very, rechrg;
     int blessed, uncursed, iscursed, ispoisoned, isgreased;
     int eroded, eroded2, erodeproof, locked, unlocked, broken;
@@ -2954,7 +2973,6 @@ struct obj *no_wish;
     int islit, unlabeled, ishistoric, isdiluted, trapped;
     int tmp, tinv, tvariety;
     int wetness, gsize = 0;
-    struct fruit *f;
     int ftype = context.current_fruit;
     char fruitbuf[BUFSZ], globbuf[BUFSZ];
     /* Fruits may not mess up the ability to wish for real objects (since
@@ -2974,6 +2992,9 @@ struct obj *no_wish;
     char oclass;
     char *un, *dn, *actualn, *origbp = bp;
     const char *name = 0;
+    struct robj_state st;
+    struct obj *otmp;
+    int entry;
 
     cnt = spe = spesgn = typ = 0;
     very = rechrg = blessed = uncursed = iscursed = ispoisoned =
@@ -2990,8 +3011,10 @@ struct obj *no_wish;
     actualn = dn = un = 0;
     wetness = 0;
 
-    if (!bp)
-        goto any;
+    if (!bp) {
+        entry = RO_ANY;
+        goto handoff;
+    }
     /* first, remove extra whitespace they may have typed */
     (void) mungspaces(bp);
     /* allow wishing for "nothing" to preserve wishless conduct...
@@ -3002,11 +3025,426 @@ struct obj *no_wish;
     /* save the [nearly] unmodified choice string */
     Strcpy(fruitbuf, bp);
 
-    for (;;) {
-        register int l;
+    /* strip leading prefix words; the loop lives in readobjnam_strip() */
+    st.bp = bp, st.cnt = cnt, st.spe = spe, st.spesgn = spesgn;
+    st.very = very, st.blessed = blessed, st.uncursed = uncursed;
+    st.iscursed = iscursed, st.ispoisoned = ispoisoned;
+    st.isgreased = isgreased, st.eroded = eroded, st.eroded2 = eroded2;
+    st.erodeproof = erodeproof, st.halfeaten = halfeaten;
+    st.islit = islit, st.unlabeled = unlabeled, st.ishistoric = ishistoric;
+    st.isdiluted = isdiluted, st.trapped = trapped, st.locked = locked;
+    st.unlocked = unlocked, st.broken = broken, st.contents = contents;
+    st.wetness = wetness, st.gsize = gsize;
+    st.rechrg = rechrg, st.p = p;
+    entry = readobjnam_strip(&st);
+    bp = st.bp, cnt = st.cnt, spe = st.spe, spesgn = st.spesgn;
+    very = st.very, blessed = st.blessed, uncursed = st.uncursed;
+    iscursed = st.iscursed, ispoisoned = st.ispoisoned;
+    isgreased = st.isgreased, eroded = st.eroded, eroded2 = st.eroded2;
+    erodeproof = st.erodeproof, halfeaten = st.halfeaten;
+    islit = st.islit, unlabeled = st.unlabeled, ishistoric = st.ishistoric;
+    isdiluted = st.isdiluted, trapped = st.trapped, locked = st.locked;
+    unlocked = st.unlocked, broken = st.broken, contents = st.contents;
+    wetness = st.wetness, gsize = st.gsize;
+    rechrg = st.rechrg, p = st.p;
+    if (entry)
+        goto handoff;
 
-        if (!bp || !*bp)
-            goto any;
+    if (!cnt)
+        cnt = 1; /* will be changed to 2 if makesingular() changes string */
+
+    /* now we have the actual name, as delivered by xname, say
+     *  green potions called whisky
+     *  scrolls labeled "QWERTY"
+     *  egg
+     *  fortune cookies
+     *  very heavy iron ball named hoei
+     *  wand of wishing
+     *  elven cloak
+     */
+    if ((p = strstri(bp, " named ")) != 0) {
+        *p = 0;
+        /* note: if 'name' is too long, oname() will truncate it */
+        name = p + 7;
+    }
+    if ((p = strstri(bp, " called ")) != 0) {
+        *p = 0;
+        /* note: if 'un' is too long, obj lookup just won't match anything */
+        un = p + 8;
+        /* "helmet called telepathy" is not "helmet" (a specific type)
+         * "shield called reflection" is not "shield" (a general type)
+         */
+        for (i = 0; i < SIZE(o_ranges); i++)
+            if (!strcmpi(bp, o_ranges[i].name)) {
+                oclass = o_ranges[i].oclass;
+                entry = RO_SRCH;
+                goto handoff;
+            }
+    }
+    if ((p = strstri(bp, " labeled ")) != 0) {
+        *p = 0;
+        dn = p + 9;
+    } else if ((p = strstri(bp, " labelled ")) != 0) {
+        *p = 0;
+        dn = p + 10;
+    }
+    if ((p = strstri(bp, " of spinach")) != 0) {
+        *p = 0;
+        contents = SPINACH;
+    }
+
+    /*
+     * Skip over "pair of ", "pairs of", "set of" and "sets of".
+     *
+     * Accept "3 pair of boots" as well as "3 pairs of boots".  It is
+     * valid English either way.  See makeplural() for more on pair/pairs.
+     *
+     * We should only double count if the object in question is not
+     * referred to as a "pair of".  E.g. We should double if the player
+     * types "pair of spears", but not if the player types "pair of
+     * lenses".  Luckily (?) all objects that are referred to as pairs
+     * -- boots, gloves, and lenses -- are also not mergable, so cnt is
+     * ignored anyway.
+     */
+    if (!strncmpi(bp, "pair of ", 8)) {
+        bp += 8;
+        cnt *= 2;
+    } else if (!strncmpi(bp, "pairs of ", 9)) {
+        bp += 9;
+        if (cnt > 1)
+            cnt *= 2;
+    } else if (!strncmpi(bp, "set of ", 7)) {
+        bp += 7;
+    } else if (!strncmpi(bp, "sets of ", 8)) {
+        bp += 8;
+    }
+
+    /* intercept pudding globs here; they're a valid wish target,
+     * but we need them to not get treated like a corpse.
+     *
+     * also don't let player wish for multiple globs.
+     */
+    i = (int) strlen(bp);
+    p = (char *) 0;
+    /* check for "glob", "<foo> glob", and "glob of <foo>" */
+    if (!strcmpi(bp, "glob") || !BSTRCMPI(bp, bp + i - 5, " glob")
+        || !strcmpi(bp, "globs") || !BSTRCMPI(bp, bp + i - 6, " globs")
+        || (p = strstri(bp, "glob of ")) != 0
+        || (p = strstri(bp, "globs of ")) != 0) {
+        mntmp = name_to_mon(!p ? bp : (strstri(p, " of ") + 4));
+        /* if we didn't recognize monster type, pick a valid one at random */
+        if (mntmp == NON_PM)
+            mntmp = rn1(PM_BLACK_PUDDING - PM_GRAY_OOZE, PM_GRAY_OOZE);
+        /* construct canonical spelling in case name_to_mon() recognized a
+           variant (grey ooze) or player used inverted syntax (<foo> glob);
+           if player has given a valid monster type but not valid glob type,
+           object name lookup won't find it and wish attempt will fail */
+        Sprintf(globbuf, "glob of %s", pm_name(&mons[mntmp]));
+        bp = globbuf;
+        mntmp = NON_PM; /* not useful for "glob of <foo>" object lookup */
+        cnt = 0; /* globs don't stack */
+        oclass = FOOD_CLASS;
+        actualn = bp, dn = 0;
+        entry = RO_SRCH;
+        goto handoff;
+    } else {
+        /*
+         * Find corpse type using "of" (figurine of an orc, tin of orc meat)
+         * Don't check if it's a wand or spellbook.
+         * (avoid "wand/finger of death" confusion).
+         */
+        if (!strstri(bp, "wand ") && !strstri(bp, "spellbook ")
+            && !strstri(bp, "finger ")) {
+            if ((p = strstri(bp, "tin of ")) != 0) {
+                if (!strcmpi(p + 7, "spinach")) {
+                    contents = SPINACH;
+                    mntmp = NON_PM;
+                } else {
+                    tmp = tin_variety_txt(p + 7, &tinv);
+                    tvariety = tinv;
+                    mntmp = name_to_mon(p + 7 + tmp);
+                }
+                typ = TIN;
+                entry = RO_TYPFND;
+                goto handoff;
+            } else if ((p = strstri(bp, " of ")) != 0
+                       && (mntmp = name_to_mon(p + 4)) >= LOW_PM)
+                *p = 0;
+        }
+    }
+    /* Find corpse type w/o "of" (red dragon scale mail, yeti corpse) */
+    if (strncmpi(bp, "samurai sword", 13)  /* not the "samurai" monster! */
+        && strncmpi(bp, "wizard lock", 11) /* not the "wizard" monster! */
+        && strncmpi(bp, "ninja-to", 8)     /* not the "ninja" rank */
+        && strncmpi(bp, "master key", 10)  /* not the "master" rank */
+        && strncmpi(bp, "magenta", 7)) {   /* not the "mage" rank */
+        if (mntmp < LOW_PM && strlen(bp) > 2
+            && (mntmp = name_to_mon(bp)) >= LOW_PM) {
+            int mntmptoo, mntmplen; /* double check for rank title */
+            char *obp = bp;
+
+            mntmptoo = title_to_mon(bp, (int *) 0, &mntmplen);
+            bp += (mntmp != mntmptoo) ? (int) strlen(pm_name(&mons[mntmp]))
+                                      : mntmplen;
+            if (*bp == ' ') {
+                bp++;
+            } else if (!strncmpi(bp, "s ", 2)) {
+                bp += 2;
+            } else if (!strncmpi(bp, "es ", 3)) {
+                bp += 3;
+            } else if (!*bp && !actualn && !dn && !un && !oclass) {
+                /* no referent; they don't really mean a monster type */
+                bp = obp;
+                mntmp = NON_PM;
+            }
+        }
+    }
+
+    /* first change to singular if necessary */
+    if (*bp) {
+        char *sng = makesingular(bp);
+
+        if (strcmp(bp, sng)) {
+            if (cnt == 1)
+                cnt = 2;
+            Strcpy(bp, sng);
+        }
+    }
+
+    /* Alternate spellings (pick-ax, silver sabre, &c) */
+    {
+        const struct alt_spellings *as = spellings;
+
+        while (as->sp != MSGNULL) {
+            if (fuzzymatch(bp, MSGTXT(as->sp), " -", TRUE)) {
+                typ = as->ob;
+                entry = RO_TYPFND;
+                goto handoff;
+            }
+            as++;
+        }
+        /* can't use spellings list for this one due to shuffling */
+        if (!strncmpi(bp, "grey spell", 10))
+            *(bp + 2) = 'a';
+
+        if ((p = strstri(bp, "armour")) != 0) {
+            /* skip past "armo", then copy remainder beyond "u" */
+            p += 4;
+            while ((*p = *(p + 1)) != '\0')
+                ++p; /* self terminating */
+        }
+    }
+
+    /* dragon scales - assumes order of dragons */
+    if (!strcmpi(bp, "scales") && mntmp >= PM_GRAY_DRAGON
+        && mntmp <= PM_YELLOW_DRAGON) {
+        typ = GRAY_DRAGON_SCALES + mntmp - PM_GRAY_DRAGON;
+        mntmp = NON_PM; /* no monster */
+        entry = RO_TYPFND;
+        goto handoff;
+    }
+
+    p = eos(bp);
+    if (!BSTRCMPI(bp, p - 10, "holy water")) {
+        typ = POT_WATER;
+        if ((p - bp) >= 12 && *(p - 12) == 'u')
+            iscursed = 1; /* unholy water */
+        else
+            blessed = 1;
+        entry = RO_TYPFND;
+        goto handoff;
+    }
+    if (unlabeled && !BSTRCMPI(bp, p - 6, "scroll")) {
+        typ = SCR_BLANK_PAPER;
+        entry = RO_TYPFND;
+        goto handoff;
+    }
+    if (unlabeled && !BSTRCMPI(bp, p - 9, "spellbook")) {
+        typ = SPE_BLANK_PAPER;
+        entry = RO_TYPFND;
+        goto handoff;
+    }
+    /* specific food rather than color of gem/potion/spellbook[/scales] */
+    if (!BSTRCMPI(bp, p - 6, "orange") && mntmp == NON_PM) {
+        typ = ORANGE;
+        entry = RO_TYPFND;
+        goto handoff;
+    }
+    /*
+     * NOTE: Gold pieces are handled as objects nowadays, and therefore
+     * this section should probably be reconsidered as well as the entire
+     * gold/money concept.  Maybe we want to add other monetary units as
+     * well in the future. (TH)
+     */
+    if (!BSTRCMPI(bp, p - 10, "gold piece")
+        || !BSTRCMPI(bp, p - 7, "zorkmid")
+        || !strcmpi(bp, "gold") || !strcmpi(bp, "money")
+        || !strcmpi(bp, "coin") || *bp == GOLD_SYM) {
+        if (cnt > 5000 && !wizard)
+            cnt = 5000;
+        else if (cnt < 1)
+            cnt = 1;
+        otmp = mksobj(GOLD_PIECE, FALSE, FALSE);
+        otmp->quan = (long) cnt;
+        otmp->owt = weight(otmp);
+        context.botl = 1;
+        return otmp;
+    }
+
+    /* check for single character object class code ("/" for wand, &c) */
+    if (strlen(bp) == 1 && (i = def_char_to_objclass(*bp)) < MAXOCLASSES
+        && i > ILLOBJ_CLASS && (i != VENOM_CLASS || wizard)) {
+        oclass = i;
+        entry = RO_ANY;
+        goto handoff;
+    }
+
+    /* Search for class names: XXXXX potion, scroll of XXXXX.  Avoid */
+    /* false hits on, e.g., rings for "ring mail". */
+    if (strncmpi(bp, "enchant ", 8)
+        && strncmpi(bp, "destroy ", 8)
+        && strncmpi(bp, "detect food", 11)
+        && strncmpi(bp, "food detection", 14)
+        && strncmpi(bp, "ring mail", 9)
+        && strncmpi(bp, "studded leather armor", 21)
+        && strncmpi(bp, "leather armor", 13)
+        && strncmpi(bp, "tooled horn", 11)
+        && strncmpi(bp, "food ration", 11)
+        && strncmpi(bp, "meat ring", 9))
+        for (i = 0; i < (int) (sizeof wrpsym); i++) {
+            register int j = strlen(wrp[i]);
+
+            /* check for "<class> [ of ] something" */
+            if (!strncmpi(bp, wrp[i], j)) {
+                oclass = wrpsym[i];
+                if (oclass != AMULET_CLASS) {
+                    bp += j;
+                    if (!strncmpi(bp, " of ", 4))
+                        actualn = bp + 4;
+                    /* else if(*bp) ?? */
+                } else
+                    actualn = bp;
+                entry = RO_SRCH;
+                goto handoff;
+            }
+            /* check for "something <class>" */
+            if (!BSTRCMPI(bp, p - j, wrp[i])) {
+                oclass = wrpsym[i];
+                /* for "foo amulet", leave the class name so that
+                   wishymatch() can do "of inversion" to try matching
+                   "amulet of foo"; other classes don't include their
+                   class name in their full object names (where
+                   "potion of healing" is just "healing", for instance) */
+                if (oclass != AMULET_CLASS) {
+                    p -= j;
+                    *p = '\0';
+                    if (p > bp && p[-1] == ' ')
+                        p[-1] = '\0';
+                } else {
+                    /* amulet without "of"; convoluted wording but better a
+                       special case that's handled than one that's missing */
+                    if (!strncmpi(bp, "versus poison ", 14)) {
+                        typ = AMULET_VERSUS_POISON;
+                        entry = RO_TYPFND;
+                        goto handoff;
+                    }
+                }
+                actualn = dn = bp;
+                entry = RO_SRCH;
+                goto handoff;
+            }
+        }
+
+    /* Wishing in wizard mode can create traps and furniture.
+     * Part I:  distinguish between trap and object for the two
+     * types of traps which have corresponding objects:  bear trap
+     * and land mine.  "beartrap" (object) and "bear trap" (trap)
+     * have a difference in spelling which we used to exploit by
+     * adding a special case in wishymatch(), but "land mine" is
+     * spelled the same either way so needs different handing.
+     * Since we need something else for land mine, we've dropped
+     * the bear trap hack so that both are handled exactly the
+     * same.  To get an armed trap instead of a disarmed object,
+     * the player can prefix either the object name or the trap
+     * name with "trapped " (which ordinarily applies to chests
+     * and tins), or append something--anything at all except for
+     * " object", but " trap" is suggested--to either the trap
+     * name or the object name.
+     */
+    if (wizard && (!strncmpi(bp, "bear", 4) || !strncmpi(bp, "land", 4))) {
+        boolean beartrap = (lowc(*bp) == 'b');
+        char *zp = bp + 4; /* skip "bear"/"land" */
+
+        if (*zp == ' ')
+            ++zp; /* embedded space is optional */
+        if (!strncmpi(zp, beartrap ? "trap" : "mine", 4)) {
+            zp += 4;
+            if (trapped == 2 || !strcmpi(zp, " object")) {
+                /* "untrapped <foo>" or "<foo> object" */
+                typ = beartrap ? BEARTRAP : LAND_MINE;
+                entry = RO_TYPFND;
+                goto handoff;
+            } else if (trapped == 1 || *zp != '\0') {
+                /* "trapped <foo>" or "<foo> trap" (actually "<foo>*") */
+                int idx = trap_to_defsym(beartrap ? BEAR_TRAP : LANDMINE);
+
+                /* use canonical trap spelling, skip object matching */
+                Strcpy(bp, defsyms[idx].explanation);
+                entry = RO_WIZTRAP;
+                goto handoff;
+            }
+            /* [no prefix or suffix; we're going to end up matching
+               the object name and getting a disarmed trap object] */
+        }
+    }
+
+    entry = RO_RETRY;
+ handoff:
+    st.cnt = cnt, st.spe = spe, st.spesgn = spesgn, st.typ = typ;
+    st.very = very, st.rechrg = rechrg, st.blessed = blessed;
+    st.uncursed = uncursed, st.iscursed = iscursed;
+    st.ispoisoned = ispoisoned, st.isgreased = isgreased;
+    st.eroded = eroded, st.eroded2 = eroded2;
+    st.erodeproof = erodeproof, st.locked = locked;
+    st.unlocked = unlocked, st.broken = broken;
+    st.halfeaten = halfeaten, st.mntmp = mntmp;
+    st.contents = contents, st.islit = islit;
+    st.ishistoric = ishistoric, st.isdiluted = isdiluted;
+    st.trapped = trapped, st.tvariety = tvariety;
+    st.wetness = wetness, st.gsize = gsize, st.ftype = ftype;
+    st.oclass = oclass, st.name = name;
+    st.bp = bp, st.p = p, st.i = i, st.unlabeled = unlabeled;
+    st.un = un, st.dn = dn, st.actualn = actualn, st.origbp = origbp;
+    st.fruitbuf = fruitbuf;
+    return readobjnam_match(&st, entry);
+}
+
+/* strip leading prefix words (count, enchantment, status, etc.) from s->bp;
+   returns RO_ANY when the input runs out, otherwise RO_RETRY */
+static int
+readobjnam_strip(s)
+struct robj_state *s;
+{
+    register int l;
+    int rc = RO_RETRY;
+    char *bp = s->bp;
+    int cnt = s->cnt, spe = s->spe, spesgn = s->spesgn, very = s->very;
+    int blessed = s->blessed, uncursed = s->uncursed, iscursed = s->iscursed;
+    int ispoisoned = s->ispoisoned, isgreased = s->isgreased;
+    int eroded = s->eroded, eroded2 = s->eroded2, erodeproof = s->erodeproof;
+    int halfeaten = s->halfeaten, islit = s->islit, unlabeled = s->unlabeled;
+    int ishistoric = s->ishistoric, isdiluted = s->isdiluted;
+    int trapped = s->trapped, locked = s->locked, unlocked = s->unlocked;
+    int broken = s->broken, contents = s->contents;
+    int wetness = s->wetness, gsize = s->gsize;
+    char *p = s->p;
+    int rechrg = s->rechrg;
+
+    for (;;) {
+        if (!bp || !*bp) {
+            rc = RO_ANY;
+            break;
+        }
         if (!strncmpi(bp, "an ", l = 3) || !strncmpi(bp, "a ", l = 2)) {
             cnt = 1;
         } else if (!strncmpi(bp, "the ", l = 4)) {
@@ -3126,390 +3564,116 @@ struct obj *no_wish;
             break;
         bp += l;
     }
-    if (!cnt)
-        cnt = 1; /* will be changed to 2 if makesingular() changes string */
-    if (strlen(bp) > 1 && (p = rindex(bp, '(')) != 0) {
-        boolean keeptrailingchars = TRUE;
 
-        p[(p > bp && p[-1] == ' ') ? -1 : 0] = '\0'; /*terminate bp */
-        ++p; /* advance past '(' */
-        if (!strncmpi(p, "lit)", 4)) {
-            islit = 1;
-            p += 4 - 1; /* point at ')' */
-        } else {
-            spe = atoi(p);
-            while (digit(*p))
-                p++;
-            if (*p == ':') {
-                p++;
-                rechrg = spe;
+    if (rc == RO_RETRY) {
+        if (strlen(bp) > 1 && (p = rindex(bp, '(')) != 0) {
+            boolean keeptrailingchars = TRUE;
+
+            p[(p > bp && p[-1] == ' ') ? -1 : 0] = '\0'; /*terminate bp */
+            ++p; /* advance past '(' */
+            if (!strncmpi(p, "lit)", 4)) {
+                islit = 1;
+                p += 4 - 1; /* point at ')' */
+            } else {
                 spe = atoi(p);
                 while (digit(*p))
                     p++;
+                if (*p == ':') {
+                    p++;
+                    rechrg = spe;
+                    spe = atoi(p);
+                    while (digit(*p))
+                        p++;
+                }
+                if (*p != ')') {
+                    spe = rechrg = 0;
+                    /* mis-matched parentheses; rest of string will be ignored
+                     * [probably we should restore everything back to '('
+                     * instead since it might be part of "named ..."]
+                     */
+                    keeptrailingchars = FALSE;
+                } else {
+                    spesgn = 1;
+                }
             }
-            if (*p != ')') {
-                spe = rechrg = 0;
-                /* mis-matched parentheses; rest of string will be ignored
-                 * [probably we should restore everything back to '('
-                 * instead since it might be part of "named ..."]
-                 */
-                keeptrailingchars = FALSE;
-            } else {
-                spesgn = 1;
+            if (keeptrailingchars) {
+                char *pp = eos(bp);
+
+                /* 'pp' points at 'pb's terminating '\0',
+                   'p' points at ')' and will be incremented past it */
+                do {
+                    *pp++ = *++p;
+                } while (*p);
             }
         }
-        if (keeptrailingchars) {
-            char *pp = eos(bp);
-
-            /* 'pp' points at 'pb's terminating '\0',
-               'p' points at ')' and will be incremented past it */
-            do {
-                *pp++ = *++p;
-            } while (*p);
-        }
-    }
-    /*
-     * otmp->spe is type schar, so we don't want spe to be any bigger or
-     * smaller.  Also, spe should always be positive --some cheaters may
-     * try to confuse atoi().
-     */
-    if (spe < 0) {
-        spesgn = -1; /* cheaters get what they deserve */
-        spe = abs(spe);
-    }
-    if (spe > SCHAR_LIM)
-        spe = SCHAR_LIM;
-    if (rechrg < 0 || rechrg > 7)
-        rechrg = 7; /* recharge_limit */
-
-    /* now we have the actual name, as delivered by xname, say
-     *  green potions called whisky
-     *  scrolls labeled "QWERTY"
-     *  egg
-     *  fortune cookies
-     *  very heavy iron ball named hoei
-     *  wand of wishing
-     *  elven cloak
-     */
-    if ((p = strstri(bp, " named ")) != 0) {
-        *p = 0;
-        /* note: if 'name' is too long, oname() will truncate it */
-        name = p + 7;
-    }
-    if ((p = strstri(bp, " called ")) != 0) {
-        *p = 0;
-        /* note: if 'un' is too long, obj lookup just won't match anything */
-        un = p + 8;
-        /* "helmet called telepathy" is not "helmet" (a specific type)
-         * "shield called reflection" is not "shield" (a general type)
-         */
-        for (i = 0; i < SIZE(o_ranges); i++)
-            if (!strcmpi(bp, o_ranges[i].name)) {
-                oclass = o_ranges[i].oclass;
-                goto srch;
-            }
-    }
-    if ((p = strstri(bp, " labeled ")) != 0) {
-        *p = 0;
-        dn = p + 9;
-    } else if ((p = strstri(bp, " labelled ")) != 0) {
-        *p = 0;
-        dn = p + 10;
-    }
-    if ((p = strstri(bp, " of spinach")) != 0) {
-        *p = 0;
-        contents = SPINACH;
-    }
-
-    /*
-     * Skip over "pair of ", "pairs of", "set of" and "sets of".
-     *
-     * Accept "3 pair of boots" as well as "3 pairs of boots".  It is
-     * valid English either way.  See makeplural() for more on pair/pairs.
-     *
-     * We should only double count if the object in question is not
-     * referred to as a "pair of".  E.g. We should double if the player
-     * types "pair of spears", but not if the player types "pair of
-     * lenses".  Luckily (?) all objects that are referred to as pairs
-     * -- boots, gloves, and lenses -- are also not mergable, so cnt is
-     * ignored anyway.
-     */
-    if (!strncmpi(bp, "pair of ", 8)) {
-        bp += 8;
-        cnt *= 2;
-    } else if (!strncmpi(bp, "pairs of ", 9)) {
-        bp += 9;
-        if (cnt > 1)
-            cnt *= 2;
-    } else if (!strncmpi(bp, "set of ", 7)) {
-        bp += 7;
-    } else if (!strncmpi(bp, "sets of ", 8)) {
-        bp += 8;
-    }
-
-    /* intercept pudding globs here; they're a valid wish target,
-     * but we need them to not get treated like a corpse.
-     *
-     * also don't let player wish for multiple globs.
-     */
-    i = (int) strlen(bp);
-    p = (char *) 0;
-    /* check for "glob", "<foo> glob", and "glob of <foo>" */
-    if (!strcmpi(bp, "glob") || !BSTRCMPI(bp, bp + i - 5, " glob")
-        || !strcmpi(bp, "globs") || !BSTRCMPI(bp, bp + i - 6, " globs")
-        || (p = strstri(bp, "glob of ")) != 0
-        || (p = strstri(bp, "globs of ")) != 0) {
-        mntmp = name_to_mon(!p ? bp : (strstri(p, " of ") + 4));
-        /* if we didn't recognize monster type, pick a valid one at random */
-        if (mntmp == NON_PM)
-            mntmp = rn1(PM_BLACK_PUDDING - PM_GRAY_OOZE, PM_GRAY_OOZE);
-        /* construct canonical spelling in case name_to_mon() recognized a
-           variant (grey ooze) or player used inverted syntax (<foo> glob);
-           if player has given a valid monster type but not valid glob type,
-           object name lookup won't find it and wish attempt will fail */
-        Sprintf(globbuf, "glob of %s", pm_name(&mons[mntmp]));
-        bp = globbuf;
-        mntmp = NON_PM; /* not useful for "glob of <foo>" object lookup */
-        cnt = 0; /* globs don't stack */
-        oclass = FOOD_CLASS;
-        actualn = bp, dn = 0;
-        goto srch;
-    } else {
         /*
-         * Find corpse type using "of" (figurine of an orc, tin of orc meat)
-         * Don't check if it's a wand or spellbook.
-         * (avoid "wand/finger of death" confusion).
+         * otmp->spe is type schar, so we don't want spe to be any bigger or
+         * smaller.  Also, spe should always be positive --some cheaters may
+         * try to confuse atoi().
          */
-        if (!strstri(bp, "wand ") && !strstri(bp, "spellbook ")
-            && !strstri(bp, "finger ")) {
-            if ((p = strstri(bp, "tin of ")) != 0) {
-                if (!strcmpi(p + 7, "spinach")) {
-                    contents = SPINACH;
-                    mntmp = NON_PM;
-                } else {
-                    tmp = tin_variety_txt(p + 7, &tinv);
-                    tvariety = tinv;
-                    mntmp = name_to_mon(p + 7 + tmp);
-                }
-                typ = TIN;
-                goto typfnd;
-            } else if ((p = strstri(bp, " of ")) != 0
-                       && (mntmp = name_to_mon(p + 4)) >= LOW_PM)
-                *p = 0;
+        if (spe < 0) {
+            spesgn = -1; /* cheaters get what they deserve */
+            spe = abs(spe);
         }
-    }
-    /* Find corpse type w/o "of" (red dragon scale mail, yeti corpse) */
-    if (strncmpi(bp, "samurai sword", 13)  /* not the "samurai" monster! */
-        && strncmpi(bp, "wizard lock", 11) /* not the "wizard" monster! */
-        && strncmpi(bp, "ninja-to", 8)     /* not the "ninja" rank */
-        && strncmpi(bp, "master key", 10)  /* not the "master" rank */
-        && strncmpi(bp, "magenta", 7)) {   /* not the "mage" rank */
-        if (mntmp < LOW_PM && strlen(bp) > 2
-            && (mntmp = name_to_mon(bp)) >= LOW_PM) {
-            int mntmptoo, mntmplen; /* double check for rank title */
-            char *obp = bp;
-
-            mntmptoo = title_to_mon(bp, (int *) 0, &mntmplen);
-            bp += (mntmp != mntmptoo) ? (int) strlen(pm_name(&mons[mntmp]))
-                                      : mntmplen;
-            if (*bp == ' ') {
-                bp++;
-            } else if (!strncmpi(bp, "s ", 2)) {
-                bp += 2;
-            } else if (!strncmpi(bp, "es ", 3)) {
-                bp += 3;
-            } else if (!*bp && !actualn && !dn && !un && !oclass) {
-                /* no referent; they don't really mean a monster type */
-                bp = obp;
-                mntmp = NON_PM;
-            }
-        }
+        if (spe > SCHAR_LIM)
+            spe = SCHAR_LIM;
+        if (rechrg < 0 || rechrg > 7)
+            rechrg = 7; /* recharge_limit */
     }
 
-    /* first change to singular if necessary */
-    if (*bp) {
-        char *sng = makesingular(bp);
+    s->bp = bp;
+    s->cnt = cnt, s->spe = spe, s->spesgn = spesgn, s->very = very;
+    s->blessed = blessed, s->uncursed = uncursed, s->iscursed = iscursed;
+    s->ispoisoned = ispoisoned, s->isgreased = isgreased;
+    s->eroded = eroded, s->eroded2 = eroded2, s->erodeproof = erodeproof;
+    s->halfeaten = halfeaten, s->islit = islit, s->unlabeled = unlabeled;
+    s->ishistoric = ishistoric, s->isdiluted = isdiluted;
+    s->trapped = trapped, s->locked = locked, s->unlocked = unlocked;
+    s->broken = broken, s->contents = contents;
+    s->wetness = wetness, s->gsize = gsize;
+    s->p = p, s->rechrg = rechrg;
+    return rc;
+}
 
-        if (strcmp(bp, sng)) {
-            if (cnt == 1)
-                cnt = 2;
-            Strcpy(bp, sng);
-        }
-    }
+/* name-matching half of readobjnam(); entry picks the resume point */
+static struct obj *
+readobjnam_match(s, entry)
+struct robj_state *s;
+int entry;
+{
+    struct obj *otmp;
+    struct fruit *f;
+    register char *p = s->p;
+    register int i = s->i;
+    int cnt = s->cnt, spe = s->spe, spesgn = s->spesgn, typ = s->typ;
+    int very = s->very, rechrg = s->rechrg, blessed = s->blessed;
+    int uncursed = s->uncursed, iscursed = s->iscursed;
+    int ispoisoned = s->ispoisoned, isgreased = s->isgreased;
+    int eroded = s->eroded, eroded2 = s->eroded2;
+    int erodeproof = s->erodeproof, locked = s->locked;
+    int unlocked = s->unlocked, broken = s->broken;
+    int halfeaten = s->halfeaten, mntmp = s->mntmp, contents = s->contents;
+    int islit = s->islit, unlabeled = s->unlabeled;
+    int ishistoric = s->ishistoric, isdiluted = s->isdiluted;
+    int trapped = s->trapped, tvariety = s->tvariety;
+    int wetness = s->wetness, gsize = s->gsize, ftype = s->ftype;
+    char oclass = s->oclass;
+    const char *name = s->name;
+    char *bp = s->bp, *un = s->un, *dn = s->dn;
+    char *actualn = s->actualn, *origbp = s->origbp;
+    char *fruitbuf = s->fruitbuf;
 
-    /* Alternate spellings (pick-ax, silver sabre, &c) */
-    {
-        const struct alt_spellings *as = spellings;
-
-        while (as->sp != MSGNULL) {
-            if (fuzzymatch(bp, MSGTXT(as->sp), " -", TRUE)) {
-                typ = as->ob;
-                goto typfnd;
-            }
-            as++;
-        }
-        /* can't use spellings list for this one due to shuffling */
-        if (!strncmpi(bp, "grey spell", 10))
-            *(bp + 2) = 'a';
-
-        if ((p = strstri(bp, "armour")) != 0) {
-            /* skip past "armo", then copy remainder beyond "u" */
-            p += 4;
-            while ((*p = *(p + 1)) != '\0')
-                ++p; /* self terminating */
-        }
-    }
-
-    /* dragon scales - assumes order of dragons */
-    if (!strcmpi(bp, "scales") && mntmp >= PM_GRAY_DRAGON
-        && mntmp <= PM_YELLOW_DRAGON) {
-        typ = GRAY_DRAGON_SCALES + mntmp - PM_GRAY_DRAGON;
-        mntmp = NON_PM; /* no monster */
-        goto typfnd;
-    }
-
-    p = eos(bp);
-    if (!BSTRCMPI(bp, p - 10, "holy water")) {
-        typ = POT_WATER;
-        if ((p - bp) >= 12 && *(p - 12) == 'u')
-            iscursed = 1; /* unholy water */
-        else
-            blessed = 1;
-        goto typfnd;
-    }
-    if (unlabeled && !BSTRCMPI(bp, p - 6, "scroll")) {
-        typ = SCR_BLANK_PAPER;
-        goto typfnd;
-    }
-    if (unlabeled && !BSTRCMPI(bp, p - 9, "spellbook")) {
-        typ = SPE_BLANK_PAPER;
-        goto typfnd;
-    }
-    /* specific food rather than color of gem/potion/spellbook[/scales] */
-    if (!BSTRCMPI(bp, p - 6, "orange") && mntmp == NON_PM) {
-        typ = ORANGE;
-        goto typfnd;
-    }
-    /*
-     * NOTE: Gold pieces are handled as objects nowadays, and therefore
-     * this section should probably be reconsidered as well as the entire
-     * gold/money concept.  Maybe we want to add other monetary units as
-     * well in the future. (TH)
-     */
-    if (!BSTRCMPI(bp, p - 10, "gold piece")
-        || !BSTRCMPI(bp, p - 7, "zorkmid")
-        || !strcmpi(bp, "gold") || !strcmpi(bp, "money")
-        || !strcmpi(bp, "coin") || *bp == GOLD_SYM) {
-        if (cnt > 5000 && !wizard)
-            cnt = 5000;
-        else if (cnt < 1)
-            cnt = 1;
-        otmp = mksobj(GOLD_PIECE, FALSE, FALSE);
-        otmp->quan = (long) cnt;
-        otmp->owt = weight(otmp);
-        context.botl = 1;
-        return otmp;
-    }
-
-    /* check for single character object class code ("/" for wand, &c) */
-    if (strlen(bp) == 1 && (i = def_char_to_objclass(*bp)) < MAXOCLASSES
-        && i > ILLOBJ_CLASS && (i != VENOM_CLASS || wizard)) {
-        oclass = i;
+    switch (entry) {
+    case RO_SRCH:
+        goto srch;
+    case RO_WIZTRAP:
+        goto wiztrap;
+    case RO_ANY:
         goto any;
-    }
-
-    /* Search for class names: XXXXX potion, scroll of XXXXX.  Avoid */
-    /* false hits on, e.g., rings for "ring mail". */
-    if (strncmpi(bp, "enchant ", 8)
-        && strncmpi(bp, "destroy ", 8)
-        && strncmpi(bp, "detect food", 11)
-        && strncmpi(bp, "food detection", 14)
-        && strncmpi(bp, "ring mail", 9)
-        && strncmpi(bp, "studded leather armor", 21)
-        && strncmpi(bp, "leather armor", 13)
-        && strncmpi(bp, "tooled horn", 11)
-        && strncmpi(bp, "food ration", 11)
-        && strncmpi(bp, "meat ring", 9))
-        for (i = 0; i < (int) (sizeof wrpsym); i++) {
-            register int j = strlen(wrp[i]);
-
-            /* check for "<class> [ of ] something" */
-            if (!strncmpi(bp, wrp[i], j)) {
-                oclass = wrpsym[i];
-                if (oclass != AMULET_CLASS) {
-                    bp += j;
-                    if (!strncmpi(bp, " of ", 4))
-                        actualn = bp + 4;
-                    /* else if(*bp) ?? */
-                } else
-                    actualn = bp;
-                goto srch;
-            }
-            /* check for "something <class>" */
-            if (!BSTRCMPI(bp, p - j, wrp[i])) {
-                oclass = wrpsym[i];
-                /* for "foo amulet", leave the class name so that
-                   wishymatch() can do "of inversion" to try matching
-                   "amulet of foo"; other classes don't include their
-                   class name in their full object names (where
-                   "potion of healing" is just "healing", for instance) */
-                if (oclass != AMULET_CLASS) {
-                    p -= j;
-                    *p = '\0';
-                    if (p > bp && p[-1] == ' ')
-                        p[-1] = '\0';
-                } else {
-                    /* amulet without "of"; convoluted wording but better a
-                       special case that's handled than one that's missing */
-                    if (!strncmpi(bp, "versus poison ", 14)) {
-                        typ = AMULET_VERSUS_POISON;
-                        goto typfnd;
-                    }
-                }
-                actualn = dn = bp;
-                goto srch;
-            }
-        }
-
-    /* Wishing in wizard mode can create traps and furniture.
-     * Part I:  distinguish between trap and object for the two
-     * types of traps which have corresponding objects:  bear trap
-     * and land mine.  "beartrap" (object) and "bear trap" (trap)
-     * have a difference in spelling which we used to exploit by
-     * adding a special case in wishymatch(), but "land mine" is
-     * spelled the same either way so needs different handing.
-     * Since we need something else for land mine, we've dropped
-     * the bear trap hack so that both are handled exactly the
-     * same.  To get an armed trap instead of a disarmed object,
-     * the player can prefix either the object name or the trap
-     * name with "trapped " (which ordinarily applies to chests
-     * and tins), or append something--anything at all except for
-     * " object", but " trap" is suggested--to either the trap
-     * name or the object name.
-     */
-    if (wizard && (!strncmpi(bp, "bear", 4) || !strncmpi(bp, "land", 4))) {
-        boolean beartrap = (lowc(*bp) == 'b');
-        char *zp = bp + 4; /* skip "bear"/"land" */
-
-        if (*zp == ' ')
-            ++zp; /* embedded space is optional */
-        if (!strncmpi(zp, beartrap ? "trap" : "mine", 4)) {
-            zp += 4;
-            if (trapped == 2 || !strcmpi(zp, " object")) {
-                /* "untrapped <foo>" or "<foo> object" */
-                typ = beartrap ? BEARTRAP : LAND_MINE;
-                goto typfnd;
-            } else if (trapped == 1 || *zp != '\0') {
-                /* "trapped <foo>" or "<foo> trap" (actually "<foo>*") */
-                int idx = trap_to_defsym(beartrap ? BEAR_TRAP : LANDMINE);
-
-                /* use canonical trap spelling, skip object matching */
-                Strcpy(bp, defsyms[idx].explanation);
-                goto wiztrap;
-            }
-            /* [no prefix or suffix; we're going to end up matching
-               the object name and getting a disarmed trap object] */
-        }
+    case RO_TYPFND:
+        goto typfnd;
+    default: /* RO_RETRY */
+        break;
     }
 
  retry:
@@ -3833,6 +3997,46 @@ struct obj *no_wish;
  typfnd:
     if (typ)
         oclass = oc_get(&objects[typ])->oc_class;
+    {
+        struct robj_state st;
+
+        st.cnt = cnt, st.spe = spe, st.spesgn = spesgn, st.typ = typ;
+        st.very = very, st.rechrg = rechrg, st.blessed = blessed;
+        st.uncursed = uncursed, st.iscursed = iscursed;
+        st.ispoisoned = ispoisoned, st.isgreased = isgreased;
+        st.eroded = eroded, st.eroded2 = eroded2;
+        st.erodeproof = erodeproof, st.locked = locked;
+        st.unlocked = unlocked, st.broken = broken;
+        st.halfeaten = halfeaten, st.mntmp = mntmp;
+        st.contents = contents, st.islit = islit;
+        st.ishistoric = ishistoric, st.isdiluted = isdiluted;
+        st.trapped = trapped, st.tvariety = tvariety;
+        st.wetness = wetness, st.gsize = gsize, st.ftype = ftype;
+        st.oclass = oclass, st.name = name;
+        return readobjnam_rest(&st);
+    }
+}
+
+/* second half of readobjnam(): creates the object and fine-tunes it */
+static struct obj *
+readobjnam_rest(s)
+struct robj_state *s;
+{
+    struct obj *otmp;
+    int cnt = s->cnt, spe = s->spe, spesgn = s->spesgn, typ = s->typ;
+    int very = s->very, rechrg = s->rechrg, blessed = s->blessed;
+    int uncursed = s->uncursed, iscursed = s->iscursed;
+    int ispoisoned = s->ispoisoned, isgreased = s->isgreased;
+    int eroded = s->eroded, eroded2 = s->eroded2;
+    int erodeproof = s->erodeproof, locked = s->locked;
+    int unlocked = s->unlocked, broken = s->broken;
+    int halfeaten = s->halfeaten, mntmp = s->mntmp;
+    int contents = s->contents, islit = s->islit;
+    int ishistoric = s->ishistoric, isdiluted = s->isdiluted;
+    int trapped = s->trapped, tvariety = s->tvariety;
+    int wetness = s->wetness, gsize = s->gsize, ftype = s->ftype;
+    char oclass = s->oclass;
+    const char *name = s->name;
 
     /* handle some objects that are only allowed in wizard mode */
     if (typ && !wizard) {

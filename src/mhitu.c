@@ -912,6 +912,17 @@ struct monst *mon;
     return mc;
 }
 
+struct hitmu_state {
+    struct monst *mtmp;
+    struct attack *mattk;
+    struct permonst *mdat;
+    int uncancelled;
+    int dmg, permdmg, tmphp;
+    struct permonst *olduasmon;
+};
+
+STATIC_DCL int FDECL(hitmu_rest, (struct hitmu_state *));
+
 /*
  * hitmu: monster hits you
  *        returns 2 if monster dies (e.g. "yellow light"), 1 otherwise
@@ -1270,6 +1281,36 @@ register struct attack *mattk;
             }
         }
         break;
+    }
+    {
+        struct hitmu_state s;
+
+        s.mtmp = mtmp;
+        s.mattk = mattk;
+        s.mdat = mdat;
+        s.uncancelled = uncancelled;
+        s.dmg = dmg;
+        s.permdmg = permdmg;
+        s.tmphp = tmphp;
+        s.olduasmon = olduasmon;
+        return hitmu_rest(&s);
+    }
+}
+
+STATIC_OVL int
+hitmu_rest(s)
+struct hitmu_state *s;
+{
+    struct monst *mtmp = s->mtmp;
+    struct attack *mattk = s->mattk;
+    struct permonst *mdat = s->mdat;
+    int uncancelled = s->uncancelled;
+    int dmg = s->dmg, permdmg = s->permdmg, tmphp = s->tmphp;
+    struct permonst *olduasmon = s->olduasmon;
+    int res;
+    char buf[BUFSZ];
+
+    switch (mattk->adtyp) {
     case AD_STCK:
         hitmsg(mtmp, mattk);
         if (uncancelled && !u.ustuck && !sticks(youmonst.data))

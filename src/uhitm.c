@@ -667,6 +667,18 @@ int dieroll;
     return result;
 }
 
+/* state passed from hmon_hitmon() to hmon_hitmon_rest() */
+struct hmon_state {
+    struct monst *mon;
+    struct obj *obj;
+    struct permonst *mdat;
+    char *saved_oname;
+    int thrown, tmp, jousting, barehand_silver_rings;
+    boolean hittxt, get_dmg_bonus, valid_weapon_attack, unarmed,
+            hand_to_hand, ispoisoned, silvermsg, silverobj, lightobj;
+};
+STATIC_DCL boolean FDECL(hmon_hitmon_rest, (struct hmon_state *));
+
 /* guts of hmon() */
 STATIC_OVL boolean
 hmon_hitmon(mon, obj, thrown, dieroll)
@@ -684,10 +696,9 @@ int dieroll;
      * associated with the damage don't come out until _after_ outputting
      * a hit message.
      */
-    boolean hittxt = FALSE, destroyed = FALSE, already_killed = FALSE;
+    boolean hittxt = FALSE;
     boolean get_dmg_bonus = TRUE;
-    boolean ispoisoned = FALSE, needpoismsg = FALSE, poiskilled = FALSE,
-            unpoisonmsg = FALSE;
+    boolean ispoisoned = FALSE;
     boolean silvermsg = FALSE, silverobj = FALSE;
     boolean lightobj = FALSE;
     boolean valid_weapon_attack = FALSE;
@@ -700,6 +711,7 @@ int dieroll;
     int wtype;
     struct obj *monwep;
     char saved_oname[BUFSZ];
+    struct hmon_state s;
 
     saved_oname[0] = '\0';
 
@@ -1092,6 +1104,46 @@ int dieroll;
             }
         }
     }
+
+    s.mon = mon;
+    s.obj = obj;
+    s.mdat = mdat;
+    s.saved_oname = saved_oname;
+    s.thrown = thrown;
+    s.tmp = tmp;
+    s.jousting = jousting;
+    s.barehand_silver_rings = barehand_silver_rings;
+    s.hittxt = hittxt;
+    s.get_dmg_bonus = get_dmg_bonus;
+    s.valid_weapon_attack = valid_weapon_attack;
+    s.unarmed = unarmed;
+    s.hand_to_hand = hand_to_hand;
+    s.ispoisoned = ispoisoned;
+    s.silvermsg = silvermsg;
+    s.silverobj = silverobj;
+    s.lightobj = lightobj;
+    return hmon_hitmon_rest(&s);
+}
+
+/* second half of hmon_hitmon(): damage application and messages */
+STATIC_OVL boolean
+hmon_hitmon_rest(s)
+struct hmon_state *s;
+{
+    struct monst *mon = s->mon;
+    struct obj *obj = s->obj;
+    struct permonst *mdat = s->mdat;
+    char *saved_oname = s->saved_oname;
+    int thrown = s->thrown, tmp = s->tmp, jousting = s->jousting;
+    int barehand_silver_rings = s->barehand_silver_rings;
+    boolean hittxt = s->hittxt, get_dmg_bonus = s->get_dmg_bonus;
+    boolean valid_weapon_attack = s->valid_weapon_attack;
+    boolean unarmed = s->unarmed, hand_to_hand = s->hand_to_hand;
+    boolean ispoisoned = s->ispoisoned, silvermsg = s->silvermsg;
+    boolean silverobj = s->silverobj, lightobj = s->lightobj;
+    int wtype;
+    boolean destroyed = FALSE, already_killed = FALSE;
+    boolean needpoismsg = FALSE, poiskilled = FALSE, unpoisonmsg = FALSE;
 
     /****** NOTE: perhaps obj is undefined!! (if !thrown && BOOMERANG)
      *      *OR* if attacking bare-handed!! */

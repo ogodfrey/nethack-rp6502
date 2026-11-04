@@ -26,6 +26,7 @@ STATIC_DCL int FDECL(really_kick_object, (XCHAR_P, XCHAR_P));
 STATIC_DCL char *FDECL(kickstr, (char *, const char *));
 STATIC_DCL void FDECL(otransit_msg, (struct obj *, BOOLEAN_P, long));
 STATIC_DCL void FDECL(drop_to, (coord *, SCHAR_P));
+STATIC_DCL int FDECL(dokick_door, (int, int, int));
 
 static const char kick_passes_thru[] = "kick passes harmlessly through";
 
@@ -1276,6 +1277,16 @@ dokick()
     /* not enough leverage to kick open doors while levitating */
     if (Levitation)
         goto ouch;
+
+    return dokick_door(x, y, avrg_attrib);
+}
+
+/* kick a door known to be CLOSED or LOCKED; split out of dokick() for size */
+STATIC_OVL int
+dokick_door(x, y, avrg_attrib)
+int x, y, avrg_attrib;
+{
+    struct monst *mtmp;
 
     exercise(A_DEX, TRUE);
     /* door is known to be CLOSED or LOCKED */
