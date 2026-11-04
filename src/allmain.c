@@ -6,6 +6,9 @@
 /* various code that was replicated in *main.c */
 
 #include "hack.h"
+#ifdef RP6502_TABLE_STATS
+#include "rp6502xram.h"
+#endif
 #include <ctype.h>
 
 #ifndef NO_SIGNAL
@@ -171,6 +174,9 @@ boolean resuming;
 
                     monstermoves++;
                     moves++;
+#ifdef RP6502_TABLE_STATS
+                    rpx_table_turn();
+#endif
 
                     /********************************/
                     /* once-per-turn things go here */

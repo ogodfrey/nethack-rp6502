@@ -46,4 +46,8 @@ int rpm_index(const struct permonst *p);
 #endif
 #define pm_name(p) (mons_names[pm_index(p)])
 
+#ifdef RP6502_TABLE_STATS
+void rpx_table_turn(void);
+#endif
+
 #endif /* RP6502XRAM_H */

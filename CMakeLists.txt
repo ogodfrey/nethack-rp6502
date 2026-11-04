@@ -9,6 +9,10 @@ project(NETHACK-RP6502 C ASM)
 # Build the game with mons[] and objects[] in XRAM (see include/rp6502xram.h).
 # The game does not link yet; this compiles the modules with the accessors.
 option(RP6502_XRAM_TABLES "Compile the game with mons[], objects[] and the level map in XRAM" OFF)
+option(RP6502_TABLES_FILE "Stream mons[] and objects[] from storage instead of loading them into XRAM (needs RP6502_XRAM_TABLES)" OFF)
+if(RP6502_TABLES_FILE AND NOT RP6502_XRAM_TABLES)
+    message(FATAL_ERROR "RP6502_TABLES_FILE needs RP6502_XRAM_TABLES")
+endif()
 
 # Milestone 1: console/DECgraphics/keyboard test ROM.
 add_executable(dectest)
@@ -198,16 +202,24 @@ if(DEFINED LLVM_MOS_PLATFORM)
         # The table images come from xramtest. They hold no pointers, so they
         # match this program's layout too.
         add_dependencies(nethack xramtest)
-        add_custom_command(TARGET nethack POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy
-                $<TARGET_FILE_DIR:xramtest>/mons.bin
-                $<TARGET_FILE_DIR:nethack>/mons.bin
-            COMMAND ${CMAKE_COMMAND} -E copy
-                $<TARGET_FILE_DIR:xramtest>/objects.bin
-                $<TARGET_FILE_DIR:nethack>/objects.bin
-            VERBATIM)
-        rp6502_byproduct(nethack XRAM(${MONS_XRAM_ADDR}) mons.bin)
-        rp6502_byproduct(nethack XRAM(${OBJS_XRAM_ADDR}) objects.bin)
+        if(RP6502_TABLES_FILE)
+            # The file backend (rp6502xram.c) copies the images from ROM into
+            # storage at start, so they are named assets, not XRAM byproducts.
+            target_compile_definitions(nethack PRIVATE RP6502_TABLES_FILE)
+            rp6502_asset(nethack mons.bin ${CMAKE_CURRENT_BINARY_DIR}/xramtest/mons.bin)
+            rp6502_asset(nethack objects.bin ${CMAKE_CURRENT_BINARY_DIR}/xramtest/objects.bin)
+        else()
+            add_custom_command(TARGET nethack POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    $<TARGET_FILE_DIR:xramtest>/mons.bin
+                    $<TARGET_FILE_DIR:nethack>/mons.bin
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    $<TARGET_FILE_DIR:xramtest>/objects.bin
+                    $<TARGET_FILE_DIR:nethack>/objects.bin
+                VERBATIM)
+            rp6502_byproduct(nethack XRAM(${MONS_XRAM_ADDR}) mons.bin)
+            rp6502_byproduct(nethack XRAM(${OBJS_XRAM_ADDR}) objects.bin)
+        endif()
     endif()
     rp6502_executable(nethack DATA default RESET default)
 
