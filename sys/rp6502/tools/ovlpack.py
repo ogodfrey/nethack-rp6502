@@ -730,8 +730,11 @@ def cmd_emit(argv):
 def tool(name):
     d = os.environ.get('MOS_BIN',
                        os.path.expanduser('~/.rp6502/llvm-mos/bin'))
-    p = os.path.join(d, name)
-    return p if os.path.exists(p) else name
+    for suffix in ('', '.exe', '.bat'):
+        p = os.path.join(d, name + suffix)
+        if os.path.exists(p):
+            return p
+    return name
 
 
 def run(cmd):
