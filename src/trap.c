@@ -35,6 +35,23 @@ STATIC_DCL int FDECL(help_monster_out, (struct monst *, struct trap *));
 STATIC_DCL boolean FDECL(thitm, (int, struct monst *, struct obj *, int,
                                  BOOLEAN_P));
 STATIC_DCL void NDECL(maybe_finish_sokoban);
+STATIC_DCL void FDECL(dotrap_pit, (struct trap *, unsigned, BOOLEAN_P,
+                                   BOOLEAN_P, int));
+STATIC_DCL void FDECL(dotrap_web, (struct trap *, BOOLEAN_P, BOOLEAN_P,
+                                   BOOLEAN_P, int));
+STATIC_DCL void FDECL(dotrap_rust, (struct trap *));
+STATIC_DCL boolean FDECL(mintrap_rust, (struct monst *, struct trap *,
+                                        struct permonst *, BOOLEAN_P));
+STATIC_DCL void FDECL(mintrap_web, (struct monst *, struct trap *,
+                                    struct permonst *, BOOLEAN_P));
+STATIC_DCL boolean FDECL(mintrap_pit, (struct monst *, struct trap *,
+                                       struct permonst *, int, BOOLEAN_P,
+                                       BOOLEAN_P));
+STATIC_DCL void FDECL(mintrap_vibrate, (struct monst *, struct trap *,
+                                        BOOLEAN_P, BOOLEAN_P));
+STATIC_DCL boolean FDECL(mintrap_antimagic, (struct monst *, struct trap *,
+                                             struct permonst *, BOOLEAN_P,
+                                             BOOLEAN_P));
 
 /* mintrap() should take a flags argument, but for time being we use this */
 STATIC_VAR int force_mintrap = 0;
@@ -1113,58 +1130,7 @@ unsigned trflags;
         break;
 
     case RUST_TRAP:
-        seetrap(trap);
-
-        /* Unlike monsters, traps cannot aim their rust attacks at
-         * you, so instead of looping through and taking either the
-         * first rustable one or the body, we take whatever we get,
-         * even if it is not rustable.
-         */
-        switch (rn2(5)) {
-        case 0:
-            pline("%s you on the %s!", A_gush_of_water_hits, body_part(HEAD));
-            (void) water_damage(uarmh, helm_simple_name(uarmh), TRUE);
-            break;
-        case 1:
-            pline("%s your left %s!", A_gush_of_water_hits, body_part(ARM));
-            if (water_damage(uarms, "shield", TRUE) != ER_NOTHING)
-                break;
-            if (u.twoweap || (uwep && bimanual(uwep)))
-                (void) water_damage(u.twoweap ? uswapwep : uwep, 0, TRUE);
-        glovecheck:
-            (void) water_damage(uarmg, "gauntlets", TRUE);
-            /* Not "metal gauntlets" since it gets called
-             * even if it's leather for the message
-             */
-            break;
-        case 2:
-            pline("%s your right %s!", A_gush_of_water_hits, body_part(ARM));
-            (void) water_damage(uwep, 0, TRUE);
-            goto glovecheck;
-        default:
-            pline("%s you!", A_gush_of_water_hits);
-            for (otmp = invent; otmp; otmp = otmp->nobj)
-                if (otmp->lamplit && otmp != uwep
-                    && (otmp != uswapwep || !u.twoweap))
-                    (void) snuff_lit(otmp);
-            if (uarmc)
-                (void) water_damage(uarmc, cloak_simple_name(uarmc), TRUE);
-            else if (uarm)
-                (void) water_damage(uarm, suit_simple_name(uarm), TRUE);
-            else if (uarmu)
-                (void) water_damage(uarmu, "shirt", TRUE);
-        }
-        update_inventory();
-
-        if (u.umonnum == PM_IRON_GOLEM) {
-            int dam = u.mhmax;
-
-            You("are covered with rust!");
-            losehp(Maybe_Half_Phys(dam), "rusting away", KILLED_BY);
-        } else if (u.umonnum == PM_GREMLIN && rn2(3)) {
-            (void) split_mon(&youmonst, (struct monst *) 0);
-        }
-
+        dotrap_rust(trap);
         break;
 
     case FIRE_TRAP:
@@ -1174,115 +1140,7 @@ unsigned trflags;
 
     case PIT:
     case SPIKED_PIT:
-        /* KMH -- You can't escape the Sokoban level traps */
-        if (!Sokoban && (Levitation || (Flying && !plunged)))
-            break;
-        feeltrap(trap);
-        if (!Sokoban && is_clinger(youmonst.data) && !plunged) {
-            if (trap->tseen) {
-                You_see("%s %spit below you.", a_your[trap->madeby_u],
-                        ttype == SPIKED_PIT ? "spiked " : "");
-            } else {
-                pline("%s pit %sopens up under you!", A_Your[trap->madeby_u],
-                      ttype == SPIKED_PIT ? "full of spikes " : "");
-                You("don't fall in!");
-            }
-            break;
-        }
-        if (!Sokoban) {
-            char verbbuf[BUFSZ];
-
-            *verbbuf = '\0';
-            if (u.usteed) {
-                if ((trflags & RECURSIVETRAP) != 0)
-                    Sprintf(verbbuf, "and %s fall",
-                            x_monnam(u.usteed, steed_article, (char *) 0,
-                                     SUPPRESS_SADDLE, FALSE));
-                else
-                    Sprintf(verbbuf, "lead %s",
-                            x_monnam(u.usteed, steed_article, "poor",
-                                     SUPPRESS_SADDLE, FALSE));
-            } else if (conj_pit) {
-                You("move into an adjacent pit.");
-            } else if (adj_pit) {
-                You("stumble over debris%s.",
-                    !rn2(5) ? " between the pits" : "");
-            } else {
-                Strcpy(verbbuf,
-                       !plunged ? "fall" : (Flying ? "dive" : "plunge"));
-            }
-            if (*verbbuf)
-                You("%s into %s pit!", verbbuf, a_your[trap->madeby_u]);
-        }
-        /* wumpus reference */
-        if (Role_if(PM_RANGER) && !trap->madeby_u && !trap->once
-            && In_quest(&u.uz) && Is_qlocate(&u.uz)) {
-            pline("Fortunately it has a bottom after all...");
-            trap->once = 1;
-        } else if (u.umonnum == PM_PIT_VIPER || u.umonnum == PM_PIT_FIEND) {
-            pline("How pitiful.  Isn't that the pits?");
-        }
-        if (ttype == SPIKED_PIT) {
-            const char *predicament = "on a set of sharp iron spikes";
-
-            if (u.usteed) {
-                pline("%s %s %s!",
-                      upstart(x_monnam(u.usteed, steed_article, "poor",
-                                       SUPPRESS_SADDLE, FALSE)),
-                      conj_pit ? "steps" : "lands", predicament);
-            } else
-                You("%s %s!", conj_pit ? "step" : "land", predicament);
-        }
-        /* FIXME:
-         * if hero gets killed here, setting u.utrap in advance will
-         * show "you were trapped in a pit" during disclosure's display
-         * of enlightenment, but hero is dying *before* becoming trapped.
-         */
-        set_utrap((unsigned) rn1(6, 2), TT_PIT);
-        if (!steedintrap(trap, (struct obj *) 0)) {
-            if (ttype == SPIKED_PIT) {
-                oldumort = u.umortality;
-                losehp(Maybe_Half_Phys(rnd(conj_pit ? 4 : adj_pit ? 6 : 10)),
-                       /* note: these don't need locomotion() handling;
-                          if fatal while poly'd and Unchanging, the
-                          death reason will be overridden with
-                          "killed while stuck in creature form" */
-                       plunged
-                          ? "deliberately plunged into a pit of iron spikes"
-                          : conj_pit
-                             ? "stepped into a pit of iron spikes"
-                             : adj_pit
-                                ? "stumbled into a pit of iron spikes"
-                                : "fell into a pit of iron spikes",
-                       NO_KILLER_PREFIX);
-                if (!rn2(6))
-                    poisoned("spikes", A_STR,
-                             (conj_pit || adj_pit)
-                                ? "stepping on poison spikes"
-                                : "fall onto poison spikes",
-                             /* if damage triggered life-saving,
-                                poison is limited to attrib loss */
-                             (u.umortality > oldumort) ? 0 : 8, FALSE);
-            } else {
-                /* plunging flyers take spike damage but not pit damage */
-                if (!conj_pit
-                    && !(plunged && (Flying || is_clinger(youmonst.data))))
-                    losehp(Maybe_Half_Phys(rnd(adj_pit ? 3 : 6)),
-                           plunged ? "deliberately plunged into a pit"
-                                   : "fell into a pit",
-                           NO_KILLER_PREFIX);
-            }
-            if (Punished && !carried(uball)) {
-                unplacebc();
-                ballfall();
-                placebc();
-            }
-            if (!conj_pit)
-                selftouch("Falling, you");
-            vision_full_recalc = 1; /* vision limits change */
-            exercise(A_STR, FALSE);
-            exercise(A_DEX, FALSE);
-        }
+        dotrap_pit(trap, trflags, conj_pit, adj_pit, steed_article);
         break;
 
     case HOLE:
@@ -1307,88 +1165,7 @@ unsigned trflags;
         break;
 
     case WEB: /* Our luckless player has stumbled into a web. */
-        feeltrap(trap);
-        if (mu_maybe_destroy_web(&youmonst, webmsgok, trap))
-            break;
-        if (webmaker(youmonst.data)) {
-            if (webmsgok)
-                pline(trap->madeby_u ? "You take a walk on your web."
-                                     : "There is a spider web here.");
-            break;
-        }
-        if (webmsgok) {
-            char verbbuf[BUFSZ];
-
-            if (forcetrap || viasitting) {
-                Strcpy(verbbuf, "are caught by");
-            } else if (u.usteed) {
-                Sprintf(verbbuf, "lead %s into",
-                        x_monnam(u.usteed, steed_article, "poor",
-                                 SUPPRESS_SADDLE, FALSE));
-            } else {
-                Sprintf(verbbuf, "%s into",
-                        Levitation ? (const char *) "float"
-                                   : locomotion(youmonst.data, "stumble"));
-            }
-            You("%s %s spider web!", verbbuf, a_your[trap->madeby_u]);
-        }
-
-        /* time will be adjusted below */
-        set_utrap(1, TT_WEB);
-
-        /* Time stuck in the web depends on your/steed strength. */
-        {
-            int tim, str = ACURR(A_STR);
-
-            /* If mounted, the steed gets trapped.  Use mintrap
-             * to do all the work.  If mtrapped is set as a result,
-             * unset it and set utrap instead.  In the case of a
-             * strongmonst and mintrap said it's trapped, use a
-             * short but non-zero trap time.  Otherwise, monsters
-             * have no specific strength, so use player strength.
-             * This gets skipped for webmsgok, which implies that
-             * the steed isn't a factor.
-             */
-            if (u.usteed && webmsgok) {
-                /* mtmp location might not be up to date */
-                u.usteed->mx = u.ux;
-                u.usteed->my = u.uy;
-
-                /* mintrap currently does not return 2(died) for webs */
-                if (mintrap(u.usteed)) {
-                    u.usteed->mtrapped = 0;
-                    if (strongmonst(u.usteed->data))
-                        str = 17;
-                } else {
-                    reset_utrap(FALSE);
-                    break;
-                }
-
-                webmsgok = FALSE; /* mintrap printed the messages */
-            }
-            if (str <= 3)
-                tim = rn1(6, 6);
-            else if (str < 6)
-                tim = rn1(6, 4);
-            else if (str < 9)
-                tim = rn1(4, 4);
-            else if (str < 12)
-                tim = rn1(4, 2);
-            else if (str < 15)
-                tim = rn1(2, 2);
-            else if (str < 18)
-                tim = rnd(2);
-            else if (str < 69)
-                tim = 1;
-            else {
-                tim = 0;
-                if (webmsgok)
-                    You("tear through %s web!", a_your[trap->madeby_u]);
-                deltrap(trap);
-                newsym(u.ux, u.uy); /* get rid of trap symbol */
-            }
-            set_utrap((unsigned) tim, TT_WEB);
-        }
+        dotrap_web(trap, forcetrap, webmsgok, viasitting, steed_article);
         break;
 
     case STATUE_TRAP:
@@ -1556,6 +1333,280 @@ unsigned trflags;
     default:
         feeltrap(trap);
         impossible("You hit a trap of type %u", trap->ttyp);
+    }
+}
+
+/* PIT and SPIKED_PIT case of dotrap() */
+STATIC_OVL void
+dotrap_pit(trap, trflags, conj_pit, adj_pit, steed_article)
+struct trap *trap;
+unsigned trflags;
+boolean conj_pit, adj_pit;
+int steed_article;
+{
+    int ttype = trap->ttyp;
+    boolean plunged = (trflags & TOOKPLUNGE) != 0;
+    int oldumort;
+
+    /* KMH -- You can't escape the Sokoban level traps */
+    if (!Sokoban && (Levitation || (Flying && !plunged)))
+        return;
+    feeltrap(trap);
+    if (!Sokoban && is_clinger(youmonst.data) && !plunged) {
+        if (trap->tseen) {
+            You_see("%s %spit below you.", a_your[trap->madeby_u],
+                    ttype == SPIKED_PIT ? "spiked " : "");
+        } else {
+            pline("%s pit %sopens up under you!", A_Your[trap->madeby_u],
+                  ttype == SPIKED_PIT ? "full of spikes " : "");
+            You("don't fall in!");
+        }
+        return;
+    }
+    if (!Sokoban) {
+        char verbbuf[BUFSZ];
+
+        *verbbuf = '\0';
+        if (u.usteed) {
+            if ((trflags & RECURSIVETRAP) != 0)
+                Sprintf(verbbuf, "and %s fall",
+                        x_monnam(u.usteed, steed_article, (char *) 0,
+                                 SUPPRESS_SADDLE, FALSE));
+            else
+                Sprintf(verbbuf, "lead %s",
+                        x_monnam(u.usteed, steed_article, "poor",
+                                 SUPPRESS_SADDLE, FALSE));
+        } else if (conj_pit) {
+            You("move into an adjacent pit.");
+        } else if (adj_pit) {
+            You("stumble over debris%s.",
+                !rn2(5) ? " between the pits" : "");
+        } else {
+            Strcpy(verbbuf,
+                   !plunged ? "fall" : (Flying ? "dive" : "plunge"));
+        }
+        if (*verbbuf)
+            You("%s into %s pit!", verbbuf, a_your[trap->madeby_u]);
+    }
+    /* wumpus reference */
+    if (Role_if(PM_RANGER) && !trap->madeby_u && !trap->once
+        && In_quest(&u.uz) && Is_qlocate(&u.uz)) {
+        pline("Fortunately it has a bottom after all...");
+        trap->once = 1;
+    } else if (u.umonnum == PM_PIT_VIPER || u.umonnum == PM_PIT_FIEND) {
+        pline("How pitiful.  Isn't that the pits?");
+    }
+    if (ttype == SPIKED_PIT) {
+        const char *predicament = "on a set of sharp iron spikes";
+
+        if (u.usteed) {
+            pline("%s %s %s!",
+                  upstart(x_monnam(u.usteed, steed_article, "poor",
+                                   SUPPRESS_SADDLE, FALSE)),
+                  conj_pit ? "steps" : "lands", predicament);
+        } else
+            You("%s %s!", conj_pit ? "step" : "land", predicament);
+    }
+    /* FIXME:
+     * if hero gets killed here, setting u.utrap in advance will
+     * show "you were trapped in a pit" during disclosure's display
+     * of enlightenment, but hero is dying *before* becoming trapped.
+     */
+    set_utrap((unsigned) rn1(6, 2), TT_PIT);
+    if (!steedintrap(trap, (struct obj *) 0)) {
+        if (ttype == SPIKED_PIT) {
+            oldumort = u.umortality;
+            losehp(Maybe_Half_Phys(rnd(conj_pit ? 4 : adj_pit ? 6 : 10)),
+                   /* note: these don't need locomotion() handling;
+                      if fatal while poly'd and Unchanging, the
+                      death reason will be overridden with
+                      "killed while stuck in creature form" */
+                   plunged
+                      ? "deliberately plunged into a pit of iron spikes"
+                      : conj_pit
+                         ? "stepped into a pit of iron spikes"
+                         : adj_pit
+                            ? "stumbled into a pit of iron spikes"
+                            : "fell into a pit of iron spikes",
+                   NO_KILLER_PREFIX);
+            if (!rn2(6))
+                poisoned("spikes", A_STR,
+                         (conj_pit || adj_pit)
+                            ? "stepping on poison spikes"
+                            : "fall onto poison spikes",
+                         /* if damage triggered life-saving,
+                            poison is limited to attrib loss */
+                         (u.umortality > oldumort) ? 0 : 8, FALSE);
+        } else {
+            /* plunging flyers take spike damage but not pit damage */
+            if (!conj_pit
+                && !(plunged && (Flying || is_clinger(youmonst.data))))
+                losehp(Maybe_Half_Phys(rnd(adj_pit ? 3 : 6)),
+                       plunged ? "deliberately plunged into a pit"
+                               : "fell into a pit",
+                       NO_KILLER_PREFIX);
+        }
+        if (Punished && !carried(uball)) {
+            unplacebc();
+            ballfall();
+            placebc();
+        }
+        if (!conj_pit)
+            selftouch("Falling, you");
+        vision_full_recalc = 1; /* vision limits change */
+        exercise(A_STR, FALSE);
+        exercise(A_DEX, FALSE);
+    }
+}
+
+/* RUST_TRAP case of dotrap() */
+STATIC_OVL void
+dotrap_rust(trap)
+struct trap *trap;
+{
+    struct obj *otmp;
+
+    seetrap(trap);
+
+    /* Unlike monsters, traps cannot aim their rust attacks at
+     * you, so instead of looping through and taking either the
+     * first rustable one or the body, we take whatever we get,
+     * even if it is not rustable.
+     */
+    switch (rn2(5)) {
+    case 0:
+        pline("%s you on the %s!", A_gush_of_water_hits, body_part(HEAD));
+        (void) water_damage(uarmh, helm_simple_name(uarmh), TRUE);
+        break;
+    case 1:
+        pline("%s your left %s!", A_gush_of_water_hits, body_part(ARM));
+        if (water_damage(uarms, "shield", TRUE) != ER_NOTHING)
+            break;
+        if (u.twoweap || (uwep && bimanual(uwep)))
+            (void) water_damage(u.twoweap ? uswapwep : uwep, 0, TRUE);
+    glovecheck:
+        (void) water_damage(uarmg, "gauntlets", TRUE);
+        /* Not "metal gauntlets" since it gets called
+         * even if it's leather for the message
+         */
+        break;
+    case 2:
+        pline("%s your right %s!", A_gush_of_water_hits, body_part(ARM));
+        (void) water_damage(uwep, 0, TRUE);
+        goto glovecheck;
+    default:
+        pline("%s you!", A_gush_of_water_hits);
+        for (otmp = invent; otmp; otmp = otmp->nobj)
+            if (otmp->lamplit && otmp != uwep
+                && (otmp != uswapwep || !u.twoweap))
+                (void) snuff_lit(otmp);
+        if (uarmc)
+            (void) water_damage(uarmc, cloak_simple_name(uarmc), TRUE);
+        else if (uarm)
+            (void) water_damage(uarm, suit_simple_name(uarm), TRUE);
+        else if (uarmu)
+            (void) water_damage(uarmu, "shirt", TRUE);
+    }
+    update_inventory();
+
+    if (u.umonnum == PM_IRON_GOLEM) {
+        int dam = u.mhmax;
+
+        You("are covered with rust!");
+        losehp(Maybe_Half_Phys(dam), "rusting away", KILLED_BY);
+    } else if (u.umonnum == PM_GREMLIN && rn2(3)) {
+        (void) split_mon(&youmonst, (struct monst *) 0);
+    }
+}
+
+/* WEB case of dotrap() */
+STATIC_OVL void
+dotrap_web(trap, forcetrap, webmsgok, viasitting, steed_article)
+struct trap *trap;
+boolean forcetrap, webmsgok, viasitting;
+int steed_article;
+{
+    feeltrap(trap);
+    if (mu_maybe_destroy_web(&youmonst, webmsgok, trap))
+        return;
+    if (webmaker(youmonst.data)) {
+        if (webmsgok)
+            pline(trap->madeby_u ? "You take a walk on your web."
+                                 : "There is a spider web here.");
+        return;
+    }
+    if (webmsgok) {
+        char verbbuf[BUFSZ];
+
+        if (forcetrap || viasitting) {
+            Strcpy(verbbuf, "are caught by");
+        } else if (u.usteed) {
+            Sprintf(verbbuf, "lead %s into",
+                    x_monnam(u.usteed, steed_article, "poor",
+                             SUPPRESS_SADDLE, FALSE));
+        } else {
+            Sprintf(verbbuf, "%s into",
+                    Levitation ? (const char *) "float"
+                               : locomotion(youmonst.data, "stumble"));
+        }
+        You("%s %s spider web!", verbbuf, a_your[trap->madeby_u]);
+    }
+
+    /* time will be adjusted below */
+    set_utrap(1, TT_WEB);
+
+    /* Time stuck in the web depends on your/steed strength. */
+    {
+        int tim, str = ACURR(A_STR);
+
+        /* If mounted, the steed gets trapped.  Use mintrap
+         * to do all the work.  If mtrapped is set as a result,
+         * unset it and set utrap instead.  In the case of a
+         * strongmonst and mintrap said it's trapped, use a
+         * short but non-zero trap time.  Otherwise, monsters
+         * have no specific strength, so use player strength.
+         * This gets skipped for webmsgok, which implies that
+         * the steed isn't a factor.
+         */
+        if (u.usteed && webmsgok) {
+            /* mtmp location might not be up to date */
+            u.usteed->mx = u.ux;
+            u.usteed->my = u.uy;
+
+            /* mintrap currently does not return 2(died) for webs */
+            if (mintrap(u.usteed)) {
+                u.usteed->mtrapped = 0;
+                if (strongmonst(u.usteed->data))
+                    str = 17;
+            } else {
+                reset_utrap(FALSE);
+                return;
+            }
+
+            webmsgok = FALSE; /* mintrap printed the messages */
+        }
+        if (str <= 3)
+            tim = rn1(6, 6);
+        else if (str < 6)
+            tim = rn1(6, 4);
+        else if (str < 9)
+            tim = rn1(4, 4);
+        else if (str < 12)
+            tim = rn1(4, 2);
+        else if (str < 15)
+            tim = rn1(2, 2);
+        else if (str < 18)
+            tim = rnd(2);
+        else if (str < 69)
+            tim = 1;
+        else {
+            tim = 0;
+            if (webmsgok)
+                You("tear through %s web!", a_your[trap->madeby_u]);
+            deltrap(trap);
+            newsym(u.ux, u.uy); /* get rid of trap symbol */
+        }
+        set_utrap((unsigned) tim, TT_WEB);
     }
 }
 
@@ -2127,6 +2178,276 @@ schar dx, dy;
     return TRUE;
 }
 
+/* PIT and SPIKED_PIT case of mintrap() */
+STATIC_OVL boolean
+mintrap_pit(mtmp, trap, mptr, tt, in_sight, inescapable)
+struct monst *mtmp;
+struct trap *trap;
+struct permonst *mptr;
+int tt;
+boolean in_sight, inescapable;
+{
+    const char *fallverb = "falls";
+    boolean trapkilled = FALSE;
+
+    if (is_flyer(mptr) || is_floater(mptr)
+        || (mtmp->wormno && count_wsegs(mtmp) > 5)
+        || is_clinger(mptr)) {
+        if (force_mintrap && !Sokoban) {
+            /* openfallingtrap; not inescapable here */
+            if (in_sight) {
+                seetrap(trap);
+                pline("%s doesn't fall into the pit.", Monnam(mtmp));
+            }
+            return FALSE; /* inescapable = FALSE; */
+        }
+        if (!inescapable)
+            return FALSE;        /* avoids trap */
+        fallverb = "is dragged"; /* sokoban pit */
+    }
+    if (!passes_walls(mptr))
+        mtmp->mtrapped = 1;
+    if (in_sight) {
+        pline("%s %s into %s pit!", Monnam(mtmp), fallverb,
+              a_your[trap->madeby_u]);
+        if (mptr == &mons[PM_PIT_VIPER] || mptr == &mons[PM_PIT_FIEND])
+            pline("How pitiful.  Isn't that the pits?");
+        seetrap(trap);
+    }
+    mselftouch(mtmp, "Falling, ", FALSE);
+    if (DEADMONSTER(mtmp)
+        || thitm(0, mtmp, (struct obj *) 0, rnd((tt == PIT) ? 6 : 10), FALSE))
+        trapkilled = TRUE;
+    return trapkilled;
+}
+
+/* RUST_TRAP case of mintrap() */
+STATIC_OVL boolean
+mintrap_rust(mtmp, trap, mptr, in_sight)
+struct monst *mtmp;
+struct trap *trap;
+struct permonst *mptr;
+boolean in_sight;
+{
+    struct obj *target, *otmp;
+    boolean trapkilled = FALSE;
+
+    if (in_sight)
+        seetrap(trap);
+    switch (rn2(5)) {
+    case 0:
+        if (in_sight)
+            pline("%s %s on the %s!", A_gush_of_water_hits, mon_nam(mtmp),
+                  mbodypart(mtmp, HEAD));
+        target = which_armor(mtmp, W_ARMH);
+        (void) water_damage(target, helm_simple_name(target), TRUE);
+        break;
+    case 1:
+        if (in_sight)
+            pline("%s %s's left %s!", A_gush_of_water_hits, mon_nam(mtmp),
+                  mbodypart(mtmp, ARM));
+        target = which_armor(mtmp, W_ARMS);
+        if (water_damage(target, "shield", TRUE) != ER_NOTHING)
+            break;
+        target = MON_WEP(mtmp);
+        if (target && bimanual(target))
+            (void) water_damage(target, 0, TRUE);
+    glovecheck:
+        target = which_armor(mtmp, W_ARMG);
+        (void) water_damage(target, "gauntlets", TRUE);
+        break;
+    case 2:
+        if (in_sight)
+            pline("%s %s's right %s!", A_gush_of_water_hits, mon_nam(mtmp),
+                  mbodypart(mtmp, ARM));
+        (void) water_damage(MON_WEP(mtmp), 0, TRUE);
+        goto glovecheck;
+    default:
+        if (in_sight)
+            pline("%s %s!", A_gush_of_water_hits, mon_nam(mtmp));
+        for (otmp = mtmp->minvent; otmp; otmp = otmp->nobj)
+            if (otmp->lamplit
+                && (otmp->owornmask & (W_WEP | W_SWAPWEP)) == 0)
+                (void) snuff_lit(otmp);
+        if ((target = which_armor(mtmp, W_ARMC)) != 0)
+            (void) water_damage(target, cloak_simple_name(target), TRUE);
+        else if ((target = which_armor(mtmp, W_ARM)) != 0)
+            (void) water_damage(target, suit_simple_name(target), TRUE);
+        else if ((target = which_armor(mtmp, W_ARMU)) != 0)
+            (void) water_damage(target, "shirt", TRUE);
+    }
+
+    if (mptr == &mons[PM_IRON_GOLEM]) {
+        if (in_sight)
+            pline("%s falls to pieces!", Monnam(mtmp));
+        else if (mtmp->mtame)
+            pline("May %s rust in peace.", mon_nam(mtmp));
+        mondied(mtmp);
+        if (DEADMONSTER(mtmp))
+            trapkilled = TRUE;
+    } else if (mptr == &mons[PM_GREMLIN] && rn2(3)) {
+        (void) split_mon(mtmp, (struct monst *) 0);
+    }
+    return trapkilled;
+}
+
+/* WEB case of mintrap() */
+STATIC_OVL void
+mintrap_web(mtmp, trap, mptr, in_sight)
+struct monst *mtmp;
+struct trap *trap;
+struct permonst *mptr;
+boolean in_sight;
+{
+    boolean tear_web;
+
+    /* Monster in a web. */
+    if (webmaker(mptr))
+        return;
+    if (mu_maybe_destroy_web(mtmp, in_sight, trap))
+        return;
+    tear_web = FALSE;
+    switch (monsndx(mptr)) {
+    case PM_OWLBEAR: /* Eric Backus */
+    case PM_BUGBEAR:
+        if (!in_sight) {
+            You_hear("the roaring of a confused bear!");
+            mtmp->mtrapped = 1;
+            break;
+        }
+        /*FALLTHRU*/
+    default:
+        if (pm_get(mptr)->mlet == S_GIANT
+            /* exclude baby dragons and relatively short worms */
+            || (pm_get(mptr)->mlet == S_DRAGON && extra_nasty(mptr))
+            || (mtmp->wormno && count_wsegs(mtmp) > 5)) {
+            tear_web = TRUE;
+        } else if (in_sight) {
+            pline("%s is caught in %s spider web.", Monnam(mtmp),
+                  a_your[trap->madeby_u]);
+            seetrap(trap);
+        }
+        mtmp->mtrapped = tear_web ? 0 : 1;
+        break;
+    /* this list is fairly arbitrary; it deliberately
+       excludes wumpus & giant/ettin zombies/mummies */
+    case PM_TITANOTHERE:
+    case PM_BALUCHITHERIUM:
+    case PM_PURPLE_WORM:
+    case PM_JABBERWOCK:
+    case PM_IRON_GOLEM:
+    case PM_BALROG:
+    case PM_KRAKEN:
+    case PM_MASTODON:
+    case PM_ORION:
+    case PM_NORN:
+    case PM_CYCLOPS:
+    case PM_LORD_SURTUR:
+        tear_web = TRUE;
+        break;
+    }
+    if (tear_web) {
+        if (in_sight)
+            pline("%s tears through %s spider web!", Monnam(mtmp),
+                  a_your[trap->madeby_u]);
+        deltrap(trap);
+        newsym(mtmp->mx, mtmp->my);
+    } else if (force_mintrap && !mtmp->mtrapped) {
+        if (in_sight) {
+            pline("%s avoids %s spider web!", Monnam(mtmp),
+                  a_your[trap->madeby_u]);
+            seetrap(trap);
+        }
+    }
+}
+
+/* ANTI_MAGIC case of mintrap(); returns TRUE if the monster was killed */
+STATIC_OVL boolean
+mintrap_antimagic(mtmp, trap, mptr, in_sight, see_it)
+struct monst *mtmp;
+struct trap *trap;
+struct permonst *mptr;
+boolean in_sight, see_it;
+{
+    struct obj *otmp;
+    boolean trapkilled = FALSE;
+
+    /* similar to hero's case, more or less */
+    if (!resists_magm(mtmp)) { /* lose spell energy */
+        if (!mtmp->mcan && (attacktype(mptr, AT_MAGC)
+                            || attacktype(mptr, AT_BREA))) {
+            mtmp->mspec_used += d(2, 2);
+            if (in_sight) {
+                seetrap(trap);
+                pline("%s seems lethargic.", Monnam(mtmp));
+            }
+        }
+    } else { /* take some damage */
+        int dmgval2 = rnd(4);
+
+        if ((otmp = MON_WEP(mtmp)) != 0
+            && otmp->oartifact == ART_MAGICBANE)
+            dmgval2 += rnd(4);
+        for (otmp = mtmp->minvent; otmp; otmp = otmp->nobj)
+            if (otmp->oartifact
+                && defends_when_carried(AD_MAGM, otmp))
+                break;
+        if (otmp)
+            dmgval2 += rnd(4);
+        if (passes_walls(mptr))
+            dmgval2 = (dmgval2 + 3) / 4;
+
+        if (in_sight)
+            seetrap(trap);
+        mtmp->mhp -= dmgval2;
+        if (DEADMONSTER(mtmp))
+            monkilled(mtmp,
+                      in_sight
+                          ? "compression from an anti-magic field"
+                          : (const char *) 0,
+                      -AD_MAGM);
+        if (DEADMONSTER(mtmp))
+            trapkilled = TRUE;
+        if (see_it)
+            newsym(trap->tx, trap->ty);
+    }
+    return trapkilled;
+}
+
+/* VIBRATING_SQUARE case of mintrap() */
+STATIC_OVL void
+mintrap_vibrate(mtmp, trap, see_it, in_sight)
+struct monst *mtmp;
+struct trap *trap;
+boolean see_it, in_sight;
+{
+    if (see_it && !Blind) {
+        seetrap(trap); /* before messages */
+        if (in_sight) {
+            char buf[BUFSZ], *p, *monnm = mon_nam(mtmp);
+
+            if (nolimbs(mtmp->data)
+                || is_floater(mtmp->data) || is_flyer(mtmp->data)) {
+                /* just "beneath <mon>" */
+                Strcpy(buf, monnm);
+            } else {
+                Strcpy(buf, s_suffix(monnm));
+                p = eos(strcat(buf, " "));
+                Strcpy(p, makeplural(mbodypart(mtmp, FOOT)));
+                /* avoid "beneath 'rear paws'" or 'rear hooves' */
+                (void) strsubst(p, "rear ", "");
+            }
+            You_see("a strange vibration beneath %s.", buf);
+        } else {
+            /* notice something (hearing uses a larger threshold
+               for 'nearby') */
+            You_see("the ground vibrate %s.",
+                    (distu(mtmp->mx, mtmp->my) <= 2 * 2)
+                        ? "nearby" : "in the distance");
+        }
+    }
+}
+
 int
 mintrap(mtmp)
 register struct monst *mtmp;
@@ -2177,10 +2498,9 @@ register struct monst *mtmp;
         }
     } else {
         register int tt = trap->ttyp;
-        boolean in_sight, tear_web, see_it,
+        boolean in_sight, see_it,
             inescapable = force_mintrap || ((tt == HOLE || tt == PIT)
                                             && Sokoban && !trap->madeby_u);
-        const char *fallverb;
         xchar tx = trap->tx, ty = trap->ty;
 
         /* true when called from dotrap, inescapable is not an option */
@@ -2314,69 +2634,10 @@ register struct monst *mtmp;
                 }
             }
             break;
-        case RUST_TRAP: {
-            struct obj *target;
-
-            if (in_sight)
-                seetrap(trap);
-            switch (rn2(5)) {
-            case 0:
-                if (in_sight)
-                    pline("%s %s on the %s!", A_gush_of_water_hits,
-                          mon_nam(mtmp), mbodypart(mtmp, HEAD));
-                target = which_armor(mtmp, W_ARMH);
-                (void) water_damage(target, helm_simple_name(target), TRUE);
-                break;
-            case 1:
-                if (in_sight)
-                    pline("%s %s's left %s!", A_gush_of_water_hits,
-                          mon_nam(mtmp), mbodypart(mtmp, ARM));
-                target = which_armor(mtmp, W_ARMS);
-                if (water_damage(target, "shield", TRUE) != ER_NOTHING)
-                    break;
-                target = MON_WEP(mtmp);
-                if (target && bimanual(target))
-                    (void) water_damage(target, 0, TRUE);
-            glovecheck:
-                target = which_armor(mtmp, W_ARMG);
-                (void) water_damage(target, "gauntlets", TRUE);
-                break;
-            case 2:
-                if (in_sight)
-                    pline("%s %s's right %s!", A_gush_of_water_hits,
-                          mon_nam(mtmp), mbodypart(mtmp, ARM));
-                (void) water_damage(MON_WEP(mtmp), 0, TRUE);
-                goto glovecheck;
-            default:
-                if (in_sight)
-                    pline("%s %s!", A_gush_of_water_hits, mon_nam(mtmp));
-                for (otmp = mtmp->minvent; otmp; otmp = otmp->nobj)
-                    if (otmp->lamplit
-                        && (otmp->owornmask & (W_WEP | W_SWAPWEP)) == 0)
-                        (void) snuff_lit(otmp);
-                if ((target = which_armor(mtmp, W_ARMC)) != 0)
-                    (void) water_damage(target, cloak_simple_name(target),
-                                        TRUE);
-                else if ((target = which_armor(mtmp, W_ARM)) != 0)
-                    (void) water_damage(target, suit_simple_name(target),
-                                        TRUE);
-                else if ((target = which_armor(mtmp, W_ARMU)) != 0)
-                    (void) water_damage(target, "shirt", TRUE);
-            }
-
-            if (mptr == &mons[PM_IRON_GOLEM]) {
-                if (in_sight)
-                    pline("%s falls to pieces!", Monnam(mtmp));
-                else if (mtmp->mtame)
-                    pline("May %s rust in peace.", mon_nam(mtmp));
-                mondied(mtmp);
-                if (DEADMONSTER(mtmp))
-                    trapkilled = TRUE;
-            } else if (mptr == &mons[PM_GREMLIN] && rn2(3)) {
-                (void) split_mon(mtmp, (struct monst *) 0);
-            }
+        case RUST_TRAP:
+            if (mintrap_rust(mtmp, trap, mptr, in_sight))
+                trapkilled = TRUE;
             break;
-        } /* RUST_TRAP */
         case FIRE_TRAP:
         mfiretrap:
             if (in_sight)
@@ -2440,35 +2701,7 @@ register struct monst *mtmp;
             break;
         case PIT:
         case SPIKED_PIT:
-            fallverb = "falls";
-            if (is_flyer(mptr) || is_floater(mptr)
-                || (mtmp->wormno && count_wsegs(mtmp) > 5)
-                || is_clinger(mptr)) {
-                if (force_mintrap && !Sokoban) {
-                    /* openfallingtrap; not inescapable here */
-                    if (in_sight) {
-                        seetrap(trap);
-                        pline("%s doesn't fall into the pit.", Monnam(mtmp));
-                    }
-                    break; /* inescapable = FALSE; */
-                }
-                if (!inescapable)
-                    break;               /* avoids trap */
-                fallverb = "is dragged"; /* sokoban pit */
-            }
-            if (!passes_walls(mptr))
-                mtmp->mtrapped = 1;
-            if (in_sight) {
-                pline("%s %s into %s pit!", Monnam(mtmp), fallverb,
-                      a_your[trap->madeby_u]);
-                if (mptr == &mons[PM_PIT_VIPER]
-                    || mptr == &mons[PM_PIT_FIEND])
-                    pline("How pitiful.  Isn't that the pits?");
-                seetrap(trap);
-            }
-            mselftouch(mtmp, "Falling, ", FALSE);
-            if (DEADMONSTER(mtmp) || thitm(0, mtmp, (struct obj *) 0,
-                                        rnd((tt == PIT) ? 6 : 10), FALSE))
+            if (mintrap_pit(mtmp, trap, mptr, tt, in_sight, inescapable))
                 trapkilled = TRUE;
             break;
         case HOLE:
@@ -2519,64 +2752,7 @@ register struct monst *mtmp;
             mtele_trap(mtmp, trap, in_sight);
             break;
         case WEB:
-            /* Monster in a web. */
-            if (webmaker(mptr))
-                break;
-            if (mu_maybe_destroy_web(mtmp, in_sight, trap))
-                break;
-            tear_web = FALSE;
-            switch (monsndx(mptr)) {
-            case PM_OWLBEAR: /* Eric Backus */
-            case PM_BUGBEAR:
-                if (!in_sight) {
-                    You_hear("the roaring of a confused bear!");
-                    mtmp->mtrapped = 1;
-                    break;
-                }
-                /*FALLTHRU*/
-            default:
-                if (pm_get(mptr)->mlet == S_GIANT
-                    /* exclude baby dragons and relatively short worms */
-                    || (pm_get(mptr)->mlet == S_DRAGON && extra_nasty(mptr))
-                    || (mtmp->wormno && count_wsegs(mtmp) > 5)) {
-                    tear_web = TRUE;
-                } else if (in_sight) {
-                    pline("%s is caught in %s spider web.", Monnam(mtmp),
-                          a_your[trap->madeby_u]);
-                    seetrap(trap);
-                }
-                mtmp->mtrapped = tear_web ? 0 : 1;
-                break;
-            /* this list is fairly arbitrary; it deliberately
-               excludes wumpus & giant/ettin zombies/mummies */
-            case PM_TITANOTHERE:
-            case PM_BALUCHITHERIUM:
-            case PM_PURPLE_WORM:
-            case PM_JABBERWOCK:
-            case PM_IRON_GOLEM:
-            case PM_BALROG:
-            case PM_KRAKEN:
-            case PM_MASTODON:
-            case PM_ORION:
-            case PM_NORN:
-            case PM_CYCLOPS:
-            case PM_LORD_SURTUR:
-                tear_web = TRUE;
-                break;
-            }
-            if (tear_web) {
-                if (in_sight)
-                    pline("%s tears through %s spider web!", Monnam(mtmp),
-                          a_your[trap->madeby_u]);
-                deltrap(trap);
-                newsym(mtmp->mx, mtmp->my);
-            } else if (force_mintrap && !mtmp->mtrapped) {
-                if (in_sight) {
-                    pline("%s avoids %s spider web!", Monnam(mtmp),
-                          a_your[trap->madeby_u]);
-                    seetrap(trap);
-                }
-            }
+            mintrap_web(mtmp, trap, mptr, in_sight);
             break;
         case STATUE_TRAP:
             break;
@@ -2586,45 +2762,8 @@ register struct monst *mtmp;
                 goto mfiretrap;
             break;
         case ANTI_MAGIC:
-            /* similar to hero's case, more or less */
-            if (!resists_magm(mtmp)) { /* lose spell energy */
-                if (!mtmp->mcan && (attacktype(mptr, AT_MAGC)
-                                    || attacktype(mptr, AT_BREA))) {
-                    mtmp->mspec_used += d(2, 2);
-                    if (in_sight) {
-                        seetrap(trap);
-                        pline("%s seems lethargic.", Monnam(mtmp));
-                    }
-                }
-            } else { /* take some damage */
-                int dmgval2 = rnd(4);
-
-                if ((otmp = MON_WEP(mtmp)) != 0
-                    && otmp->oartifact == ART_MAGICBANE)
-                    dmgval2 += rnd(4);
-                for (otmp = mtmp->minvent; otmp; otmp = otmp->nobj)
-                    if (otmp->oartifact
-                        && defends_when_carried(AD_MAGM, otmp))
-                        break;
-                if (otmp)
-                    dmgval2 += rnd(4);
-                if (passes_walls(mptr))
-                    dmgval2 = (dmgval2 + 3) / 4;
-
-                if (in_sight)
-                    seetrap(trap);
-                mtmp->mhp -= dmgval2;
-                if (DEADMONSTER(mtmp))
-                    monkilled(mtmp,
-                              in_sight
-                                  ? "compression from an anti-magic field"
-                                  : (const char *) 0,
-                              -AD_MAGM);
-                if (DEADMONSTER(mtmp))
-                    trapkilled = TRUE;
-                if (see_it)
-                    newsym(trap->tx, trap->ty);
-            }
+            if (mintrap_antimagic(mtmp, trap, mptr, in_sight, see_it))
+                trapkilled = TRUE;
             break;
         case LANDMINE:
             if (rn2(3))
@@ -2705,31 +2844,7 @@ register struct monst *mtmp;
             }
             break;
         case VIBRATING_SQUARE:
-            if (see_it && !Blind) {
-                seetrap(trap); /* before messages */
-                if (in_sight) {
-                    char buf[BUFSZ], *p, *monnm = mon_nam(mtmp);
-
-                    if (nolimbs(mtmp->data)
-                        || is_floater(mtmp->data) || is_flyer(mtmp->data)) {
-                        /* just "beneath <mon>" */
-                        Strcpy(buf, monnm);
-                    } else {
-                        Strcpy(buf, s_suffix(monnm));
-                        p = eos(strcat(buf, " "));
-                        Strcpy(p, makeplural(mbodypart(mtmp, FOOT)));
-                        /* avoid "beneath 'rear paws'" or 'rear hooves' */
-                        (void) strsubst(p, "rear ", "");
-                    }
-                    You_see("a strange vibration beneath %s.", buf);
-                } else {
-                    /* notice something (hearing uses a larger threshold
-                       for 'nearby') */
-                    You_see("the ground vibrate %s.",
-                            (distu(mtmp->mx, mtmp->my) <= 2 * 2)
-                               ? "nearby" : "in the distance");
-                }
-            }
+            mintrap_vibrate(mtmp, trap, see_it, in_sight);
             break;
         default:
             impossible("Some monster encountered a strange trap of type %d.",

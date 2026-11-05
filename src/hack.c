@@ -18,6 +18,8 @@ STATIC_DCL boolean FDECL(doorless_door, (int, int));
 STATIC_DCL void FDECL(move_update, (BOOLEAN_P));
 STATIC_DCL void FDECL(maybe_smudge_engr, (int, int, int, int));
 STATIC_DCL void NDECL(domove_core);
+STATIC_DCL void FDECL(swap_with_pet, (struct monst *, XCHAR_P, XCHAR_P, BOOLEAN_P));
+STATIC_DCL void FDECL(fight_empty_square, (XCHAR_P, XCHAR_P));
 
 #define IS_SHOP(x) (rooms[x].rtype >= SHOPBASE)
 
@@ -1348,6 +1350,203 @@ u_rooted()
     return FALSE;
 }
 
+STATIC_OVL void
+fight_empty_square(x, y)
+xchar x, y;
+{
+    struct obj *boulder = 0;
+    boolean explo = (Upolyd && attacktype(youmonst.data, AT_EXPL)),
+            solid = !accessible(x, y);
+    int glyph = glyph_at(x, y); /* might be monster */
+    char buf[BUFSZ];
+
+    if (!Underwater) {
+        boulder = sobj_at(BOULDER, x, y);
+        /* if a statue is displayed at the target location,
+           player is attempting to attack it [and boulder
+           handling below is suitable for handling that] */
+        if (glyph_is_statue(glyph)
+            || (Hallucination && glyph_is_monster(glyph)))
+            boulder = sobj_at(STATUE, x, y);
+
+        /* force fight at boulder/statue or wall/door while wielding
+           pick:  start digging to break the boulder or wall */
+        if (context.forcefight
+            /* can we dig? */
+            && uwep && dig_typ(uwep, x, y)
+            /* should we dig? */
+            && !glyph_is_invisible(glyph) && !glyph_is_monster(glyph)) {
+            (void) use_pick_axe2(uwep);
+            return;
+        }
+    }
+
+    /* about to become known empty -- remove 'I' if present */
+    unmap_object(x, y);
+    if (boulder)
+        map_object(boulder, TRUE);
+    newsym(x, y);
+    glyph = glyph_at(x, y); /* might have just changed */
+
+    if (boulder) {
+        Strcpy(buf, ansimpleoname(boulder));
+    } else if (Underwater && !is_pool(x, y)) {
+        /* Underwater, targetting non-water; the map just shows blank
+           because you don't see remembered terrain while underwater;
+           although the hero can attack an adjacent monster this way,
+           assume he can't reach out far enough to distinguish terrain */
+        Sprintf(buf, (Is_waterlevel(&u.uz) && lev_get(x, y).typ == AIR)
+                         ? "an air bubble"
+                         : "nothing");
+    } else if (solid) {
+        /* glyph might indicate unseen terrain if hero is blind;
+           unlike searching, this won't reveal what that terrain is
+           (except for solid rock, where the glyph would otherwise
+           yield ludicrous "dark part of a room") */
+        Strcpy(buf, (lev_get(x, y).typ == STONE) ? "solid rock"
+                     : glyph_is_cmap(glyph)
+                        ? the(defsyms[glyph_to_cmap(glyph)].explanation)
+                        : (const char *) "an unknown obstacle");
+        /* note: 'solid' is misleadingly named and catches pools
+           of water and lava as well as rock and walls */
+    } else {
+        Strcpy(buf, "thin air");
+    }
+    You("%s%s %s.",
+        !(boulder || solid) ? "" : !explo ? "harmlessly " : "futilely ",
+        explo ? "explode at" : "attack", buf);
+
+    nomul(0);
+    if (explo) {
+        wake_nearby();
+        u.mh = -1; /* dead in the current form */
+        rehumanize();
+    }
+}
+
+STATIC_OVL void
+swap_with_pet(mtmp, x, y, u_with_boulder)
+struct monst *mtmp;
+xchar x, y;
+boolean u_with_boulder;
+{
+    struct trap *trap;
+
+    if (is_safepet(mtmp) && !(is_hider(mtmp->data) && mtmp->mundetected)) {
+        /* if trapped, there's a chance the pet goes wild */
+        if (mtmp->mtrapped) {
+            if (!rn2(mtmp->mtame)) {
+                mtmp->mtame = mtmp->mpeaceful = mtmp->msleeping = 0;
+                if (mtmp->mleashed)
+                    m_unleash(mtmp, TRUE);
+                growl(mtmp);
+            } else {
+                yelp(mtmp);
+            }
+        }
+
+        /* seemimic/newsym should be done before moving hero, otherwise
+           the display code will draw the hero here before we possibly
+           cancel the swap below (we can ignore steed mx,my here) */
+        u.ux = u.ux0, u.uy = u.uy0;
+        mtmp->mundetected = 0;
+        if (M_AP_TYPE(mtmp))
+            seemimic(mtmp);
+        else if (!mtmp->mtame)
+            newsym(mtmp->mx, mtmp->my);
+        u.ux = mtmp->mx, u.uy = mtmp->my; /* resume swapping positions */
+
+        if (mtmp->mtrapped && (trap = t_at(mtmp->mx, mtmp->my)) != 0
+            && is_pit(trap->ttyp)
+            && sobj_at(BOULDER, trap->tx, trap->ty)) {
+            /* can't swap places with pet pinned in a pit by a boulder */
+            u.ux = u.ux0, u.uy = u.uy0; /* didn't move after all */
+            if (u.usteed)
+                u.usteed->mx = u.ux, u.usteed->my = u.uy;
+        } else if (u.ux0 != x && u.uy0 != y && NODIAG(mtmp->data - mons)) {
+            /* can't swap places when pet can't move to your spot */
+            u.ux = u.ux0, u.uy = u.uy0;
+            if (u.usteed)
+                u.usteed->mx = u.ux, u.usteed->my = u.uy;
+            You("stop.  %s can't move diagonally.", upstart(y_monnam(mtmp)));
+        } else if (u_with_boulder
+                    && !(verysmall(mtmp->data)
+                         && (!mtmp->minvent || (curr_mon_load(mtmp) <= 600)))) {
+            /* can't swap places when pet won't fit there with the boulder */
+            u.ux = u.ux0, u.uy = u.uy0; /* didn't move after all */
+            if (u.usteed)
+                u.usteed->mx = u.ux, u.usteed->my = u.uy;
+            You("stop.  %s won't fit into the same spot that you're at.",
+                 upstart(y_monnam(mtmp)));
+        } else if (u.ux0 != x && u.uy0 != y && bad_rock(mtmp->data, x, u.uy0)
+                   && bad_rock(mtmp->data, u.ux0, y)
+                   && (bigmonst(mtmp->data) || (curr_mon_load(mtmp) > 600))) {
+            /* can't swap places when pet won't fit thru the opening */
+            u.ux = u.ux0, u.uy = u.uy0; /* didn't move after all */
+            if (u.usteed)
+                u.usteed->mx = u.ux, u.usteed->my = u.uy;
+            You("stop.  %s won't fit through.", upstart(y_monnam(mtmp)));
+        } else {
+            char pnambuf[BUFSZ];
+
+            /* save its current description in case of polymorph */
+            Strcpy(pnambuf, y_monnam(mtmp));
+            mtmp->mtrapped = 0;
+            remove_monster(x, y);
+            place_monster(mtmp, u.ux0, u.uy0);
+            newsym(x, y);
+            newsym(u.ux0, u.uy0);
+
+            You("%s %s.", mtmp->mtame ? "swap places with" : "frighten",
+                pnambuf);
+
+            /* check for displacing it into pools and traps */
+            switch (minliquid(mtmp) ? 2 : mintrap(mtmp)) {
+            case 0:
+                break;
+            case 1: /* trapped */
+            case 3: /* changed levels */
+                /* there's already been a trap message, reinforce it */
+                abuse_dog(mtmp);
+                adjalign(-3);
+                break;
+            case 2:
+                /* drowned or died...
+                 * you killed your pet by direct action, so get experience
+                 * and possibly penalties;
+                 * we want the level gain message, if it happens, to occur
+                 * before the guilt message below
+                 */
+                {
+                    /* minliquid() and mintrap() call mondead() rather than
+                       killed() so we duplicate some of the latter here */
+                    int tmp, mndx;
+
+                    u.uconduct.killer++;
+                    mndx = monsndx(mtmp->data);
+                    tmp = experience(mtmp, (int) mvitals[mndx].died);
+                    more_experienced(tmp, 0);
+                    newexplevel(); /* will decide if you go up */
+                }
+                /* That's no way to treat a pet!  Your god gets angry.
+                 *
+                 * [This has always been pretty iffy.  Why does your
+                 * patron deity care at all, let alone enough to get mad?]
+                 */
+                if (rn2(4)) {
+                    You_feel("guilty about losing your pet like this.");
+                    u.ugangr++;
+                    adjalign(-15);
+                }
+                break;
+            default:
+                pline("that's strange, unknown mintrap result!");
+                break;
+            }
+        }
+    }
+}
+
 void
 domove()
 {
@@ -1647,74 +1846,7 @@ domove_core()
     if (context.forcefight
         /* remembered an 'I' && didn't use a move command */
         || (glyph_is_invisible(lev_get(x, y).glyph) && !context.nopick)) {
-        struct obj *boulder = 0;
-        boolean explo = (Upolyd && attacktype(youmonst.data, AT_EXPL)),
-                solid = !accessible(x, y);
-        int glyph = glyph_at(x, y); /* might be monster */
-        char buf[BUFSZ];
-
-        if (!Underwater) {
-            boulder = sobj_at(BOULDER, x, y);
-            /* if a statue is displayed at the target location,
-               player is attempting to attack it [and boulder
-               handling below is suitable for handling that] */
-            if (glyph_is_statue(glyph)
-                || (Hallucination && glyph_is_monster(glyph)))
-                boulder = sobj_at(STATUE, x, y);
-
-            /* force fight at boulder/statue or wall/door while wielding
-               pick:  start digging to break the boulder or wall */
-            if (context.forcefight
-                /* can we dig? */
-                && uwep && dig_typ(uwep, x, y)
-                /* should we dig? */
-                && !glyph_is_invisible(glyph) && !glyph_is_monster(glyph)) {
-                (void) use_pick_axe2(uwep);
-                return;
-            }
-        }
-
-        /* about to become known empty -- remove 'I' if present */
-        unmap_object(x, y);
-        if (boulder)
-            map_object(boulder, TRUE);
-        newsym(x, y);
-        glyph = glyph_at(x, y); /* might have just changed */
-
-        if (boulder) {
-            Strcpy(buf, ansimpleoname(boulder));
-        } else if (Underwater && !is_pool(x, y)) {
-            /* Underwater, targetting non-water; the map just shows blank
-               because you don't see remembered terrain while underwater;
-               although the hero can attack an adjacent monster this way,
-               assume he can't reach out far enough to distinguish terrain */
-            Sprintf(buf, (Is_waterlevel(&u.uz) && lev_get(x, y).typ == AIR)
-                             ? "an air bubble"
-                             : "nothing");
-        } else if (solid) {
-            /* glyph might indicate unseen terrain if hero is blind;
-               unlike searching, this won't reveal what that terrain is
-               (except for solid rock, where the glyph would otherwise
-               yield ludicrous "dark part of a room") */
-            Strcpy(buf, (lev_get(x, y).typ == STONE) ? "solid rock"
-                         : glyph_is_cmap(glyph)
-                            ? the(defsyms[glyph_to_cmap(glyph)].explanation)
-                            : (const char *) "an unknown obstacle");
-            /* note: 'solid' is misleadingly named and catches pools
-               of water and lava as well as rock and walls */
-        } else {
-            Strcpy(buf, "thin air");
-        }
-        You("%s%s %s.",
-            !(boulder || solid) ? "" : !explo ? "harmlessly " : "futilely ",
-            explo ? "explode at" : "attack", buf);
-
-        nomul(0);
-        if (explo) {
-            wake_nearby();
-            u.mh = -1; /* dead in the current form */
-            rehumanize();
-        }
+        fight_empty_square(x, y);
         return;
     }
     (void) unmap_invisible(x, y);
@@ -1779,119 +1911,7 @@ domove_core()
      * Ceiling-hiding pets are skipped by this section of code, to
      * be caught by the normal falling-monster code.
      */
-    if (is_safepet(mtmp) && !(is_hider(mtmp->data) && mtmp->mundetected)) {
-        /* if trapped, there's a chance the pet goes wild */
-        if (mtmp->mtrapped) {
-            if (!rn2(mtmp->mtame)) {
-                mtmp->mtame = mtmp->mpeaceful = mtmp->msleeping = 0;
-                if (mtmp->mleashed)
-                    m_unleash(mtmp, TRUE);
-                growl(mtmp);
-            } else {
-                yelp(mtmp);
-            }
-        }
-
-        /* seemimic/newsym should be done before moving hero, otherwise
-           the display code will draw the hero here before we possibly
-           cancel the swap below (we can ignore steed mx,my here) */
-        u.ux = u.ux0, u.uy = u.uy0;
-        mtmp->mundetected = 0;
-        if (M_AP_TYPE(mtmp))
-            seemimic(mtmp);
-        else if (!mtmp->mtame)
-            newsym(mtmp->mx, mtmp->my);
-        u.ux = mtmp->mx, u.uy = mtmp->my; /* resume swapping positions */
-
-        if (mtmp->mtrapped && (trap = t_at(mtmp->mx, mtmp->my)) != 0
-            && is_pit(trap->ttyp)
-            && sobj_at(BOULDER, trap->tx, trap->ty)) {
-            /* can't swap places with pet pinned in a pit by a boulder */
-            u.ux = u.ux0, u.uy = u.uy0; /* didn't move after all */
-            if (u.usteed)
-                u.usteed->mx = u.ux, u.usteed->my = u.uy;
-        } else if (u.ux0 != x && u.uy0 != y && NODIAG(mtmp->data - mons)) {
-            /* can't swap places when pet can't move to your spot */
-            u.ux = u.ux0, u.uy = u.uy0;
-            if (u.usteed)
-                u.usteed->mx = u.ux, u.usteed->my = u.uy;
-            You("stop.  %s can't move diagonally.", upstart(y_monnam(mtmp)));
-        } else if (u_with_boulder
-                    && !(verysmall(mtmp->data)
-                         && (!mtmp->minvent || (curr_mon_load(mtmp) <= 600)))) {
-            /* can't swap places when pet won't fit there with the boulder */
-            u.ux = u.ux0, u.uy = u.uy0; /* didn't move after all */
-            if (u.usteed)
-                u.usteed->mx = u.ux, u.usteed->my = u.uy;
-            You("stop.  %s won't fit into the same spot that you're at.",
-                 upstart(y_monnam(mtmp)));
-        } else if (u.ux0 != x && u.uy0 != y && bad_rock(mtmp->data, x, u.uy0)
-                   && bad_rock(mtmp->data, u.ux0, y)
-                   && (bigmonst(mtmp->data) || (curr_mon_load(mtmp) > 600))) {
-            /* can't swap places when pet won't fit thru the opening */
-            u.ux = u.ux0, u.uy = u.uy0; /* didn't move after all */
-            if (u.usteed)
-                u.usteed->mx = u.ux, u.usteed->my = u.uy;
-            You("stop.  %s won't fit through.", upstart(y_monnam(mtmp)));
-        } else {
-            char pnambuf[BUFSZ];
-
-            /* save its current description in case of polymorph */
-            Strcpy(pnambuf, y_monnam(mtmp));
-            mtmp->mtrapped = 0;
-            remove_monster(x, y);
-            place_monster(mtmp, u.ux0, u.uy0);
-            newsym(x, y);
-            newsym(u.ux0, u.uy0);
-
-            You("%s %s.", mtmp->mtame ? "swap places with" : "frighten",
-                pnambuf);
-
-            /* check for displacing it into pools and traps */
-            switch (minliquid(mtmp) ? 2 : mintrap(mtmp)) {
-            case 0:
-                break;
-            case 1: /* trapped */
-            case 3: /* changed levels */
-                /* there's already been a trap message, reinforce it */
-                abuse_dog(mtmp);
-                adjalign(-3);
-                break;
-            case 2:
-                /* drowned or died...
-                 * you killed your pet by direct action, so get experience
-                 * and possibly penalties;
-                 * we want the level gain message, if it happens, to occur
-                 * before the guilt message below
-                 */
-                {
-                    /* minliquid() and mintrap() call mondead() rather than
-                       killed() so we duplicate some of the latter here */
-                    int tmp, mndx;
-
-                    u.uconduct.killer++;
-                    mndx = monsndx(mtmp->data);
-                    tmp = experience(mtmp, (int) mvitals[mndx].died);
-                    more_experienced(tmp, 0);
-                    newexplevel(); /* will decide if you go up */
-                }
-                /* That's no way to treat a pet!  Your god gets angry.
-                 *
-                 * [This has always been pretty iffy.  Why does your
-                 * patron deity care at all, let alone enough to get mad?]
-                 */
-                if (rn2(4)) {
-                    You_feel("guilty about losing your pet like this.");
-                    u.ugangr++;
-                    adjalign(-15);
-                }
-                break;
-            default:
-                pline("that's strange, unknown mintrap result!");
-                break;
-            }
-        }
-    }
+    swap_with_pet(mtmp, x, y, u_with_boulder);
 
     reset_occupations();
     if (context.run) {

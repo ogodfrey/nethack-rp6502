@@ -21,6 +21,8 @@ STATIC_DCL void FDECL(start_engulf, (struct monst *));
 STATIC_DCL void NDECL(end_engulf);
 STATIC_DCL int FDECL(gulpum, (struct monst *, struct attack *));
 STATIC_DCL boolean FDECL(hmonas, (struct monst *));
+STATIC_DCL boolean FDECL(hmonas_hug, (struct monst *, struct attack *,
+                                      struct attack *, int *, int, int *));
 STATIC_DCL void FDECL(nohandglow, (struct monst *));
 STATIC_DCL boolean FDECL(shade_aware, (struct obj *));
 
@@ -678,6 +680,7 @@ struct hmon_state {
             hand_to_hand, ispoisoned, silvermsg, silverobj, lightobj;
 };
 STATIC_DCL boolean FDECL(hmon_hitmon_rest, (struct hmon_state *));
+STATIC_DCL int FDECL(hmon_nonweapon, (struct hmon_state *));
 
 /* guts of hmon() */
 STATIC_OVL boolean
@@ -702,6 +705,7 @@ int dieroll;
     boolean silvermsg = FALSE, silverobj = FALSE;
     boolean lightobj = FALSE;
     boolean valid_weapon_attack = FALSE;
+    boolean nonweapon = FALSE;
     boolean unarmed = !uwep && !uarm && !uarms;
     boolean hand_to_hand = (thrown == HMON_MELEE
                             /* not grapnels; applied implies uwep */
@@ -883,221 +887,7 @@ int dieroll;
             mdat = mon->data;
             tmp = (mdat == &mons[PM_SHADE]) ? 0 : 1;
         } else {
-            if (mdat == &mons[PM_SHADE] && !shade_aware(obj)) {
-                tmp = 0;
-            } else {
-                switch (obj->otyp) {
-                case BOULDER:         /* 1d20 */
-                case HEAVY_IRON_BALL: /* 1d25 */
-                case IRON_CHAIN:      /* 1d4+1 */
-                    tmp = dmgval(obj, mon);
-                    break;
-                case MIRROR:
-                    if (breaktest(obj)) {
-                        You("break %s.  That's bad luck!", ysimple_name(obj));
-                        change_luck(-2);
-                        useup(obj);
-                        obj = (struct obj *) 0;
-                        unarmed = FALSE; /* avoid obj==0 confusion */
-                        get_dmg_bonus = FALSE;
-                        hittxt = TRUE;
-                    }
-                    tmp = 1;
-                    break;
-                case EXPENSIVE_CAMERA:
-                    You("succeed in destroying %s.  Congratulations!",
-                        ysimple_name(obj));
-                    release_camera_demon(obj, u.ux, u.uy);
-                    useup(obj);
-                    return TRUE;
-                case CORPSE: /* fixed by polder@cs.vu.nl */
-                    if (touch_petrifies(&mons[obj->corpsenm])) {
-                        tmp = 1;
-                        hittxt = TRUE;
-                        You("hit %s with %s.", mon_nam(mon),
-                            corpse_xname(obj, (const char *) 0,
-                                         obj->dknown ? CXN_PFX_THE
-                                                     : CXN_ARTICLE));
-                        obj->dknown = 1;
-                        if (!munstone(mon, TRUE))
-                            minstapetrify(mon, TRUE);
-                        if (resists_ston(mon))
-                            break;
-                        /* note: hp may be <= 0 even if munstoned==TRUE */
-                        return (boolean) !DEADMONSTER(mon);
-                    }
-                    tmp = (obj->corpsenm >= LOW_PM ? pm_get(&mons[obj->corpsenm])->msize
-                                                   : 0) + 1;
-                    break;
-
-#define useup_eggs(o)                    \
-    do {                                 \
-        if (thrown)                      \
-            obfree(o, (struct obj *) 0); \
-        else                             \
-            useupall(o);                 \
-        o = (struct obj *) 0;            \
-    } while (0) /* now gone */
-                case EGG: {
-                    long cnt = obj->quan;
-
-                    tmp = 1; /* nominal physical damage */
-                    get_dmg_bonus = FALSE;
-                    hittxt = TRUE; /* message always given */
-                    /* egg is always either used up or transformed, so next
-                       hand-to-hand attack should yield a "bashing" mesg */
-                    if (obj == uwep)
-                        unweapon = TRUE;
-                    if (obj->spe && obj->corpsenm >= LOW_PM) {
-                        if (obj->quan < 5L)
-                            change_luck((schar) - (obj->quan));
-                        else
-                            change_luck(-5);
-                    }
-
-                    if (touch_petrifies(&mons[obj->corpsenm])) {
-                        /*learn_egg_type(obj->corpsenm);*/
-                        pline("Splat!  You hit %s with %s %s egg%s!",
-                              mon_nam(mon),
-                              obj->known ? "the" : cnt > 1L ? "some" : "a",
-                              obj->known ? pm_name(&mons[obj->corpsenm])
-                                         : "petrifying",
-                              plur(cnt));
-                        obj->known = 1; /* (not much point...) */
-                        useup_eggs(obj);
-                        if (!munstone(mon, TRUE))
-                            minstapetrify(mon, TRUE);
-                        if (resists_ston(mon))
-                            break;
-                        return (boolean) (!DEADMONSTER(mon));
-                    } else { /* ordinary egg(s) */
-                        const char *eggp = (obj->corpsenm != NON_PM
-                                            && obj->known)
-                                           ? the(pm_name(&mons[obj->corpsenm]))
-                                           : (cnt > 1L) ? "some" : "an";
-
-                        You("hit %s with %s egg%s.", mon_nam(mon), eggp,
-                            plur(cnt));
-                        if (touch_petrifies(mdat) && !stale_egg(obj)) {
-                            pline_The("egg%s %s alive any more...", plur(cnt),
-                                      (cnt == 1L) ? "isn't" : "aren't");
-                            if (obj->timed)
-                                obj_stop_timers(obj);
-                            obj->otyp = ROCK;
-                            obj->oclass = GEM_CLASS;
-                            obj->oartifact = 0;
-                            obj->spe = 0;
-                            obj->known = obj->dknown = obj->bknown = 0;
-                            obj->owt = weight(obj);
-                            if (thrown)
-                                place_object(obj, mon->mx, mon->my);
-                        } else {
-                            pline("Splat!");
-                            useup_eggs(obj);
-                            exercise(A_WIS, FALSE);
-                        }
-                    }
-                    break;
-#undef useup_eggs
-                }
-                case CLOVE_OF_GARLIC: /* no effect against demons */
-                    if (is_undead(mdat) || is_vampshifter(mon)) {
-                        monflee(mon, d(2, 4), FALSE, TRUE);
-                    }
-                    tmp = 1;
-                    break;
-                case CREAM_PIE:
-                case BLINDING_VENOM:
-                    mon->msleeping = 0;
-                    if (can_blnd(&youmonst, mon,
-                                 (uchar) ((obj->otyp == BLINDING_VENOM)
-                                             ? AT_SPIT
-                                             : AT_WEAP),
-                                 obj)) {
-                        if (Blind) {
-                            pline(obj->otyp == CREAM_PIE ? "Splat!"
-                                                         : "Splash!");
-                        } else if (obj->otyp == BLINDING_VENOM) {
-                            pline_The("venom blinds %s%s!", mon_nam(mon),
-                                      mon->mcansee ? "" : " further");
-                        } else {
-                            char *whom = mon_nam(mon);
-                            char *what = The(xname(obj));
-
-                            if (!thrown && obj->quan > 1L)
-                                what = An(singular(obj, xname));
-                            /* note: s_suffix returns a modifiable buffer */
-                            if (haseyes(mdat)
-                                && mdat != &mons[PM_FLOATING_EYE])
-                                whom = strcat(strcat(s_suffix(whom), " "),
-                                              mbodypart(mon, FACE));
-                            pline("%s %s over %s!", what,
-                                  vtense(what, "splash"), whom);
-                        }
-                        setmangry(mon, TRUE);
-                        mon->mcansee = 0;
-                        tmp = rn1(25, 21);
-                        if (((int) mon->mblinded + tmp) > 127)
-                            mon->mblinded = 127;
-                        else
-                            mon->mblinded += tmp;
-                    } else {
-                        pline(obj->otyp == CREAM_PIE ? "Splat!" : "Splash!");
-                        setmangry(mon, TRUE);
-                    }
-                    if (thrown)
-                        obfree(obj, (struct obj *) 0);
-                    else
-                        useup(obj);
-                    hittxt = TRUE;
-                    get_dmg_bonus = FALSE;
-                    tmp = 0;
-                    break;
-                case ACID_VENOM: /* thrown (or spit) */
-                    if (resists_acid(mon)) {
-                        Your("venom hits %s harmlessly.", mon_nam(mon));
-                        tmp = 0;
-                    } else {
-                        Your("venom burns %s!", mon_nam(mon));
-                        tmp = dmgval(obj, mon);
-                    }
-                    if (thrown)
-                        obfree(obj, (struct obj *) 0);
-                    else
-                        useup(obj);
-                    hittxt = TRUE;
-                    get_dmg_bonus = FALSE;
-                    break;
-                default:
-                    /* non-weapons can damage because of their weight */
-                    /* (but not too much) */
-                    tmp = obj->owt / 100;
-                    if (is_wet_towel(obj)) {
-                        /* wielded wet towel should probably use whip skill
-                           (but not by setting objects[TOWEL].oc_skill==P_WHIP
-                           because that would turn towel into a weptool) */
-                        tmp += obj->spe;
-                        if (rn2(obj->spe + 1)) /* usually lose some wetness */
-                            dry_a_towel(obj, -1, TRUE);
-                    }
-                    if (tmp < 1)
-                        tmp = 1;
-                    else
-                        tmp = rnd(tmp);
-                    if (tmp > 6)
-                        tmp = 6;
-                    /*
-                     * Things like silver wands can arrive here so
-                     * so we need another silver check.
-                     */
-                    if (oc_get(&objects[obj->otyp])->oc_material == SILVER
-                        && mon_hates_silver(mon)) {
-                        tmp += rnd(20);
-                        silvermsg = TRUE;
-                        silverobj = TRUE;
-                    }
-                }
-            }
+            nonweapon = TRUE;
         }
     }
 
@@ -1118,7 +908,246 @@ int dieroll;
     s.silvermsg = silvermsg;
     s.silverobj = silverobj;
     s.lightobj = lightobj;
+    if (nonweapon) {
+        int rc = hmon_nonweapon(&s);
+
+        if (rc >= 0)
+            return (boolean) rc;
+    }
     return hmon_hitmon_rest(&s);
+}
+
+/* non-weapon, non-potion object used against a monster; returns -1 to
+   continue with hmon_hitmon_rest(), else the value hmon_hitmon() returns */
+STATIC_OVL int
+hmon_nonweapon(s)
+struct hmon_state *s;
+{
+    struct monst *mon = s->mon;
+    struct obj *obj = s->obj;
+    struct permonst *mdat = s->mdat;
+    int thrown = s->thrown, tmp = s->tmp;
+    boolean hittxt = s->hittxt, get_dmg_bonus = s->get_dmg_bonus;
+    boolean unarmed = s->unarmed, silvermsg = s->silvermsg;
+    boolean silverobj = s->silverobj;
+
+    if (mdat == &mons[PM_SHADE] && !shade_aware(obj)) {
+        tmp = 0;
+    } else {
+        switch (obj->otyp) {
+        case BOULDER:         /* 1d20 */
+        case HEAVY_IRON_BALL: /* 1d25 */
+        case IRON_CHAIN:      /* 1d4+1 */
+            tmp = dmgval(obj, mon);
+            break;
+        case MIRROR:
+            if (breaktest(obj)) {
+                You("break %s.  That's bad luck!", ysimple_name(obj));
+                change_luck(-2);
+                useup(obj);
+                obj = (struct obj *) 0;
+                unarmed = FALSE; /* avoid obj==0 confusion */
+                get_dmg_bonus = FALSE;
+                hittxt = TRUE;
+            }
+            tmp = 1;
+            break;
+        case EXPENSIVE_CAMERA:
+            You("succeed in destroying %s.  Congratulations!",
+                ysimple_name(obj));
+            release_camera_demon(obj, u.ux, u.uy);
+            useup(obj);
+            return TRUE;
+        case CORPSE: /* fixed by polder@cs.vu.nl */
+            if (touch_petrifies(&mons[obj->corpsenm])) {
+                tmp = 1;
+                hittxt = TRUE;
+                You("hit %s with %s.", mon_nam(mon),
+                    corpse_xname(obj, (const char *) 0,
+                                 obj->dknown ? CXN_PFX_THE : CXN_ARTICLE));
+                obj->dknown = 1;
+                if (!munstone(mon, TRUE))
+                    minstapetrify(mon, TRUE);
+                if (resists_ston(mon))
+                    break;
+                /* note: hp may be <= 0 even if munstoned==TRUE */
+                return (int) !DEADMONSTER(mon);
+            }
+            tmp = (obj->corpsenm >= LOW_PM ? pm_get(&mons[obj->corpsenm])->msize
+                                           : 0) + 1;
+            break;
+
+#define useup_eggs(o)                    \
+    do {                                 \
+        if (thrown)                      \
+            obfree(o, (struct obj *) 0); \
+        else                             \
+            useupall(o);                 \
+        o = (struct obj *) 0;            \
+    } while (0) /* now gone */
+        case EGG: {
+            long cnt = obj->quan;
+
+            tmp = 1; /* nominal physical damage */
+            get_dmg_bonus = FALSE;
+            hittxt = TRUE; /* message always given */
+            /* egg is always either used up or transformed, so next
+               hand-to-hand attack should yield a "bashing" mesg */
+            if (obj == uwep)
+                unweapon = TRUE;
+            if (obj->spe && obj->corpsenm >= LOW_PM) {
+                if (obj->quan < 5L)
+                    change_luck((schar) - (obj->quan));
+                else
+                    change_luck(-5);
+            }
+
+            if (touch_petrifies(&mons[obj->corpsenm])) {
+                /*learn_egg_type(obj->corpsenm);*/
+                pline("Splat!  You hit %s with %s %s egg%s!", mon_nam(mon),
+                      obj->known ? "the" : cnt > 1L ? "some" : "a",
+                      obj->known ? pm_name(&mons[obj->corpsenm])
+                                 : "petrifying",
+                      plur(cnt));
+                obj->known = 1; /* (not much point...) */
+                useup_eggs(obj);
+                if (!munstone(mon, TRUE))
+                    minstapetrify(mon, TRUE);
+                if (resists_ston(mon))
+                    break;
+                return (int) (!DEADMONSTER(mon));
+            } else { /* ordinary egg(s) */
+                const char *eggp = (obj->corpsenm != NON_PM && obj->known)
+                                       ? the(pm_name(&mons[obj->corpsenm]))
+                                       : (cnt > 1L) ? "some" : "an";
+
+                You("hit %s with %s egg%s.", mon_nam(mon), eggp, plur(cnt));
+                if (touch_petrifies(mdat) && !stale_egg(obj)) {
+                    pline_The("egg%s %s alive any more...", plur(cnt),
+                              (cnt == 1L) ? "isn't" : "aren't");
+                    if (obj->timed)
+                        obj_stop_timers(obj);
+                    obj->otyp = ROCK;
+                    obj->oclass = GEM_CLASS;
+                    obj->oartifact = 0;
+                    obj->spe = 0;
+                    obj->known = obj->dknown = obj->bknown = 0;
+                    obj->owt = weight(obj);
+                    if (thrown)
+                        place_object(obj, mon->mx, mon->my);
+                } else {
+                    pline("Splat!");
+                    useup_eggs(obj);
+                    exercise(A_WIS, FALSE);
+                }
+            }
+            break;
+#undef useup_eggs
+        }
+        case CLOVE_OF_GARLIC: /* no effect against demons */
+            if (is_undead(mdat) || is_vampshifter(mon)) {
+                monflee(mon, d(2, 4), FALSE, TRUE);
+            }
+            tmp = 1;
+            break;
+        case CREAM_PIE:
+        case BLINDING_VENOM:
+            mon->msleeping = 0;
+            if (can_blnd(&youmonst, mon,
+                         (uchar) ((obj->otyp == BLINDING_VENOM) ? AT_SPIT
+                                                                : AT_WEAP),
+                         obj)) {
+                if (Blind) {
+                    pline(obj->otyp == CREAM_PIE ? "Splat!" : "Splash!");
+                } else if (obj->otyp == BLINDING_VENOM) {
+                    pline_The("venom blinds %s%s!", mon_nam(mon),
+                              mon->mcansee ? "" : " further");
+                } else {
+                    char *whom = mon_nam(mon);
+                    char *what = The(xname(obj));
+
+                    if (!thrown && obj->quan > 1L)
+                        what = An(singular(obj, xname));
+                    /* note: s_suffix returns a modifiable buffer */
+                    if (haseyes(mdat) && mdat != &mons[PM_FLOATING_EYE])
+                        whom = strcat(strcat(s_suffix(whom), " "),
+                                      mbodypart(mon, FACE));
+                    pline("%s %s over %s!", what, vtense(what, "splash"),
+                          whom);
+                }
+                setmangry(mon, TRUE);
+                mon->mcansee = 0;
+                tmp = rn1(25, 21);
+                if (((int) mon->mblinded + tmp) > 127)
+                    mon->mblinded = 127;
+                else
+                    mon->mblinded += tmp;
+            } else {
+                pline(obj->otyp == CREAM_PIE ? "Splat!" : "Splash!");
+                setmangry(mon, TRUE);
+            }
+            if (thrown)
+                obfree(obj, (struct obj *) 0);
+            else
+                useup(obj);
+            hittxt = TRUE;
+            get_dmg_bonus = FALSE;
+            tmp = 0;
+            break;
+        case ACID_VENOM: /* thrown (or spit) */
+            if (resists_acid(mon)) {
+                Your("venom hits %s harmlessly.", mon_nam(mon));
+                tmp = 0;
+            } else {
+                Your("venom burns %s!", mon_nam(mon));
+                tmp = dmgval(obj, mon);
+            }
+            if (thrown)
+                obfree(obj, (struct obj *) 0);
+            else
+                useup(obj);
+            hittxt = TRUE;
+            get_dmg_bonus = FALSE;
+            break;
+        default:
+            /* non-weapons can damage because of their weight */
+            /* (but not too much) */
+            tmp = obj->owt / 100;
+            if (is_wet_towel(obj)) {
+                /* wielded wet towel should probably use whip skill
+                   (but not by setting objects[TOWEL].oc_skill==P_WHIP
+                   because that would turn towel into a weptool) */
+                tmp += obj->spe;
+                if (rn2(obj->spe + 1)) /* usually lose some wetness */
+                    dry_a_towel(obj, -1, TRUE);
+            }
+            if (tmp < 1)
+                tmp = 1;
+            else
+                tmp = rnd(tmp);
+            if (tmp > 6)
+                tmp = 6;
+            /*
+             * Things like silver wands can arrive here so
+             * so we need another silver check.
+             */
+            if (oc_get(&objects[obj->otyp])->oc_material == SILVER
+                && mon_hates_silver(mon)) {
+                tmp += rnd(20);
+                silvermsg = TRUE;
+                silverobj = TRUE;
+            }
+        }
+    }
+
+    s->obj = obj;
+    s->tmp = tmp;
+    s->hittxt = hittxt;
+    s->get_dmg_bonus = get_dmg_bonus;
+    s->unarmed = unarmed;
+    s->silvermsg = silvermsg;
+    s->silverobj = silverobj;
+    return -1;
 }
 
 /* second half of hmon_hitmon(): damage application and messages */
@@ -2382,6 +2411,100 @@ boolean wouldhavehit;
         wakeup(mdef, TRUE);
 }
 
+/* AT_HUGS attack from hmonas(); returns TRUE if the attack loop should
+   continue (the original 'continue' case), FALSE for a normal 'break' */
+STATIC_OVL boolean
+hmonas_hug(mon, mattk, alt_attk, sum, i, dhit)
+struct monst *mon;
+struct attack *mattk, *alt_attk;
+int *sum, i, *dhit;
+{
+    int specialdmg;
+    long silverhit = 0L;
+    boolean byhand = hug_throttles(&mons[u.umonnum]), /* rope golem */
+            unconcerned = (byhand && !can_be_strangled(mon));
+
+    if (sticks(mon->data) || u.uswallow || notonhead
+        || (byhand && (uwep || !has_head(mon->data)))) {
+        /* can't hold a holder due to subsequent ambiguity over
+           who is holding whom; can't hug engulfer from inside;
+           can't hug a worm tail (would immobilize entire worm!);
+           byhand: can't choke something that lacks a head;
+           not allowed to make a choking hug if wielding a weapon
+           (but might have grabbed w/o weapon, then wielded one,
+           and may even be attacking a different monster now) */
+        if (byhand && uwep && u.ustuck
+            && !(sticks(u.ustuck->data) || u.uswallow))
+            uunstick();
+        return TRUE;
+    }
+    /* automatic if prev two attacks succeed, or if
+       already grabbed in a previous attack */
+    *dhit = 1;
+    wakeup(mon, TRUE);
+    /* choking hug/throttling grab uses hands (gloves or rings);
+       normal hug uses outermost of cloak/suit/shirt */
+    specialdmg = special_dmgval(&youmonst, mon,
+                                byhand ? (W_ARMG | W_RINGL | W_RINGR)
+                                       : (W_ARMC | W_ARM | W_ARMU),
+                                &silverhit);
+    if (unconcerned) {
+        /* strangling something which can't be strangled */
+        if (mattk != alt_attk) {
+            *alt_attk = *mattk;
+            mattk = alt_attk;
+        }
+        /* change damage to 1d1; not strangling but still
+           doing [minimal] physical damage to victim's body */
+        mattk->damn = mattk->damd = 1;
+        /* don't give 'unconcerned' feedback if there is extra damage
+           or if it is nearly destroyed or if creature doesn't have
+           the mental ability to be concerned in the first place */
+        if (specialdmg || mindless(mon->data)
+            || mon->mhp <= 1 + max(u.udaminc, 1))
+            unconcerned = FALSE;
+    }
+    if (mon->data == &mons[PM_SHADE]) {
+        const char *verb = byhand ? "grasp" : "hug";
+
+        /* hugging a shade; successful if blessed outermost armor
+           for normal hug, or blessed gloves or silver ring(s) for
+           choking hug; deals damage but never grabs hold */
+        if (specialdmg) {
+            You("%s %s%s", verb, mon_nam(mon), exclam(specialdmg));
+            if (silverhit && flags.verbose)
+                silver_sears(&youmonst, mon, silverhit);
+            sum[i] = damageum(mon, mattk, specialdmg);
+        } else {
+            Your("%s passes harmlessly through %s.",
+                 verb, mon_nam(mon));
+        }
+        return FALSE;
+    }
+    /* hug attack against ordinary foe */
+    if (mon == u.ustuck) {
+        pline("%s is being %s%s.", Monnam(mon),
+              byhand ? "throttled" : "crushed",
+              /* extra feedback for non-breather being choked */
+              unconcerned ? " but doesn't seem concerned" : "");
+        if (silverhit && flags.verbose)
+            silver_sears(&youmonst, mon, silverhit);
+        sum[i] = damageum(mon, mattk, specialdmg);
+    } else if (i >= 2 && sum[i - 1] && sum[i - 2]) {
+        /* in case we're hugging a new target while already
+           holding something else; yields feedback
+           "<u.ustuck> is no longer in your clutches" */
+        if (u.ustuck && u.ustuck != mon)
+            uunstick();
+        You("grab %s!", mon_nam(mon));
+        u.ustuck = mon;
+        if (silverhit && flags.verbose)
+            silver_sears(&youmonst, mon, silverhit);
+        sum[i] = damageum(mon, mattk, specialdmg);
+    }
+    return FALSE;
+}
+
 /* attack monster as a monster; returns True if mon survives */
 STATIC_OVL boolean
 hmonas(mon)
@@ -2595,92 +2718,10 @@ register struct monst *mon;
             }
             break;
 
-        case AT_HUGS: {
-            int specialdmg;
-            long silverhit = 0L;
-            boolean byhand = hug_throttles(&mons[u.umonnum]), /* rope golem */
-                    unconcerned = (byhand && !can_be_strangled(mon));
-
-            if (sticks(mon->data) || u.uswallow || notonhead
-                || (byhand && (uwep || !has_head(mon->data)))) {
-                /* can't hold a holder due to subsequent ambiguity over
-                   who is holding whom; can't hug engulfer from inside;
-                   can't hug a worm tail (would immobilize entire worm!);
-                   byhand: can't choke something that lacks a head;
-                   not allowed to make a choking hug if wielding a weapon
-                   (but might have grabbed w/o weapon, then wielded one,
-                   and may even be attacking a different monster now) */
-                if (byhand && uwep && u.ustuck
-                    && !(sticks(u.ustuck->data) || u.uswallow))
-                    uunstick();
+        case AT_HUGS:
+            if (hmonas_hug(mon, mattk, &alt_attk, sum, i, &dhit))
                 continue; /* not 'break'; bypass passive counter-attack */
-            }
-            /* automatic if prev two attacks succeed, or if
-               already grabbed in a previous attack */
-            dhit = 1;
-            wakeup(mon, TRUE);
-            /* choking hug/throttling grab uses hands (gloves or rings);
-               normal hug uses outermost of cloak/suit/shirt */
-            specialdmg = special_dmgval(&youmonst, mon,
-                                        byhand ? (W_ARMG | W_RINGL | W_RINGR)
-                                               : (W_ARMC | W_ARM | W_ARMU),
-                                        &silverhit);
-            if (unconcerned) {
-                /* strangling something which can't be strangled */
-                if (mattk != &alt_attk) {
-                    alt_attk = *mattk;
-                    mattk = &alt_attk;
-                }
-                /* change damage to 1d1; not strangling but still
-                   doing [minimal] physical damage to victim's body */
-                mattk->damn = mattk->damd = 1;
-                /* don't give 'unconcerned' feedback if there is extra damage
-                   or if it is nearly destroyed or if creature doesn't have
-                   the mental ability to be concerned in the first place */
-                if (specialdmg || mindless(mon->data)
-                    || mon->mhp <= 1 + max(u.udaminc, 1))
-                    unconcerned = FALSE;
-            }
-            if (mon->data == &mons[PM_SHADE]) {
-                const char *verb = byhand ? "grasp" : "hug";
-
-                /* hugging a shade; successful if blessed outermost armor
-                   for normal hug, or blessed gloves or silver ring(s) for
-                   choking hug; deals damage but never grabs hold */
-                if (specialdmg) {
-                    You("%s %s%s", verb, mon_nam(mon), exclam(specialdmg));
-                    if (silverhit && flags.verbose)
-                        silver_sears(&youmonst, mon, silverhit);
-                    sum[i] = damageum(mon, mattk, specialdmg);
-                } else {
-                    Your("%s passes harmlessly through %s.",
-                         verb, mon_nam(mon));
-                }
-                break;
-            }
-            /* hug attack against ordinary foe */
-            if (mon == u.ustuck) {
-                pline("%s is being %s%s.", Monnam(mon),
-                      byhand ? "throttled" : "crushed",
-                      /* extra feedback for non-breather being choked */
-                      unconcerned ? " but doesn't seem concerned" : "");
-                if (silverhit && flags.verbose)
-                    silver_sears(&youmonst, mon, silverhit);
-                sum[i] = damageum(mon, mattk, specialdmg);
-            } else if (i >= 2 && sum[i - 1] && sum[i - 2]) {
-                /* in case we're hugging a new target while already
-                   holding something else; yields feedback
-                   "<u.ustuck> is no longer in your clutches" */
-                if (u.ustuck && u.ustuck != mon)
-                    uunstick();
-                You("grab %s!", mon_nam(mon));
-                u.ustuck = mon;
-                if (silverhit && flags.verbose)
-                    silver_sears(&youmonst, mon, silverhit);
-                sum[i] = damageum(mon, mattk, specialdmg);
-            }
-            break; /* AT_HUGS */
-        }
+            break;   /* AT_HUGS */
 
         case AT_EXPL: /* automatic hit if next to */
             dhit = -1;

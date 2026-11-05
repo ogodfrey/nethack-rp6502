@@ -27,6 +27,10 @@ STATIC_DCL char *FDECL(kickstr, (char *, const char *));
 STATIC_DCL void FDECL(otransit_msg, (struct obj *, BOOLEAN_P, long));
 STATIC_DCL void FDECL(drop_to, (coord *, SCHAR_P));
 STATIC_DCL int FDECL(dokick_door, (int, int, int));
+STATIC_DCL int FDECL(kick_hit_monster, (struct monst *, int, int, int));
+STATIC_DCL int FDECL(kick_ouch, (int, int, char *));
+STATIC_DCL int FDECL(kick_dumb, (int, int));
+STATIC_DCL int FDECL(kick_terrain, (int, int, int, char *));
 
 static const char kick_passes_thru[] = "kick passes harmlessly through";
 
@@ -770,15 +774,373 @@ const char *kickobjnam;
     return strcat(strcpy(buf, "kicking "), what);
 }
 
+/* kicked a monster at <x,y>; mtmp is the monster that was kicked */
+STATIC_OVL int
+kick_hit_monster(mtmp, x, y, oldglyph)
+struct monst *mtmp;
+int x, y, oldglyph;
+{
+    int glyph;
+    /* save mtmp->data (for recoil) in case mtmp gets killed */
+    struct permonst *mdat = mtmp->data;
+
+    kick_monster(mtmp, x, y);
+    glyph = glyph_at(x, y);
+    /* see comment in attack_checks() */
+    if (DEADMONSTER(mtmp)) { /* DEADMONSTER() */
+        /* if we mapped an invisible monster and immediately
+           killed it, we don't want to forget what we thought
+           was there before the kick */
+        if (glyph != oldglyph && glyph_is_invisible(glyph))
+            show_glyph(x, y, oldglyph);
+    } else if (!canspotmon(mtmp)
+               /* check <x,y>; monster that evades kick by jumping
+                  to an unseen square doesn't leave an I behind */
+               && mtmp->mx == x && mtmp->my == y
+               && !glyph_is_invisible(glyph)
+               && !(u.uswallow && mtmp == u.ustuck)) {
+        map_invisible(x, y);
+    }
+    /* recoil if floating */
+    if ((Is_airlevel(&u.uz) || Levitation) && context.move) {
+        int range;
+
+        range =
+            ((int) pm_get(youmonst.data)->cwt + (weight_cap() + inv_weight()));
+        if (range < 1)
+            range = 1; /* divide by zero avoidance */
+        range = (3 * (int) pm_get(mdat)->cwt) / range;
+
+        if (range < 1)
+            range = 1;
+        hurtle(-u.dx, -u.dy, range, TRUE);
+    }
+    return 1;
+}
+
+/* kick hit a wall or other obstacle at <x,y>; hero is hurt */
+STATIC_OVL int
+kick_ouch(x, y, kickobjnam)
+int x, y;
+char *kickobjnam;
+{
+    char buf[BUFSZ];
+    int dmg;
+
+    pline("Ouch!  That hurts!");
+    exercise(A_DEX, FALSE);
+    exercise(A_STR, FALSE);
+    if (isok(x, y)) {
+        if (Blind)
+            feel_location(x, y); /* we know we hit it */
+        if (is_drawbridge_wall(x, y) >= 0) {
+            pline_The("drawbridge is unaffected.");
+            /* update maploc to refer to the drawbridge */
+            (void) find_drawbridge(&x, &y);
+            maploc_x = x;
+            maploc_y = y;
+            maploc_ok = TRUE;
+        }
+    }
+    if (!rn2(3))
+        set_wounded_legs(RIGHT_SIDE, 5 + rnd(5));
+    dmg = rnd(ACURR(A_CON) > 15 ? 3 : 5);
+    losehp(Maybe_Half_Phys(dmg), kickstr(buf, kickobjnam), KILLED_BY);
+    if (Is_airlevel(&u.uz) || Levitation)
+        hurtle(-u.dx, -u.dy, rn1(2, 4), TRUE); /* assume it's heavy */
+    return 1;
+}
+
+/* kicked at empty space, or at a door without enough leverage */
+STATIC_OVL int
+kick_dumb(x, y)
+int x, y;
+{
+    exercise(A_DEX, FALSE);
+    if (martial() || ACURR(A_DEX) >= 16 || rn2(3)) {
+        You("kick at empty space.");
+        if (Blind)
+            feel_location(x, y);
+    } else {
+        pline("Dumb move!  You strain a muscle.");
+        exercise(A_STR, FALSE);
+        set_wounded_legs(RIGHT_SIDE, 5 + rnd(5));
+    }
+    if ((Is_airlevel(&u.uz) || Levitation) && rn2(2))
+        hurtle(-u.dx, -u.dy, 1, TRUE);
+    return 1; /* uses a turn */
+}
+
+/* kicked a non-door terrain feature (no monster or object there) */
+STATIC_OVL int
+kick_terrain(x, y, avrg_attrib, kickobjnam)
+int x, y, avrg_attrib;
+char *kickobjnam;
+{
+    char buf[BUFSZ];
+
+    if (lev_get(maploc_x, maploc_y).typ == SDOOR) {
+        if (!Levitation && rn2(30) < avrg_attrib) {
+            cvt_sdoor_to_door(maploc_x, maploc_y); /* ->typ = DOOR */
+            pline("Crash!  %s a secret door!",
+                  /* don't "kick open" when it's locked
+                     unless it also happens to be trapped */
+                  (lev_get(maploc_x, maploc_y).doormask & (D_LOCKED | D_TRAPPED)) == D_LOCKED
+                      ? "Your kick uncovers"
+                      : "You kick open");
+            exercise(A_DEX, TRUE);
+            if (lev_get(maploc_x, maploc_y).doormask & D_TRAPPED) {
+                ({ int _lv = (D_NODOOR); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; });
+                b_trapped("door", FOOT);
+            } else if (lev_get(maploc_x, maploc_y).doormask != D_NODOOR
+                       && !(lev_get(maploc_x, maploc_y).doormask & D_LOCKED))
+                ({ int _lv = (D_ISOPEN); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; });
+            feel_newsym(x, y); /* we know it's gone */
+            if (lev_get(maploc_x, maploc_y).doormask == D_ISOPEN
+                || lev_get(maploc_x, maploc_y).doormask == D_NODOOR)
+                unblock_point(x, y); /* vision */
+            return 1;
+        } else
+            return kick_ouch(x, y, kickobjnam);
+    }
+    if (lev_get(maploc_x, maploc_y).typ == SCORR) {
+        if (!Levitation && rn2(30) < avrg_attrib) {
+            pline("Crash!  You kick open a secret passage!");
+            exercise(A_DEX, TRUE);
+            ({ int _lv = (CORR); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+            feel_newsym(x, y); /* we know it's gone */
+            unblock_point(x, y); /* vision */
+            return 1;
+        } else
+            return kick_ouch(x, y, kickobjnam);
+    }
+    if (IS_THRONE(lev_get(maploc_x, maploc_y).typ)) {
+        register int i;
+        if (Levitation)
+            return kick_dumb(x, y);
+        if ((Luck < 0 || lev_get(maploc_x, maploc_y).doormask) && !rn2(3)) {
+            ({ int _lv = (ROOM); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+            ({ int _lv = (0); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; }); /* don't leave loose ends.. */
+            (void) mkgold((long) rnd(200), x, y);
+            if (Blind)
+                pline("CRASH!  You destroy it.");
+            else {
+                pline("CRASH!  You destroy the throne.");
+                newsym(x, y);
+            }
+            exercise(A_DEX, TRUE);
+            return 1;
+        } else if (Luck > 0 && !rn2(3) && !lev_get(maploc_x, maploc_y).looted) {
+            (void) mkgold((long) rn1(201, 300), x, y);
+            i = Luck + 1;
+            if (i > 6)
+                i = 6;
+            while (i--)
+                (void) mksobj_at(
+                    rnd_class(DILITHIUM_CRYSTAL, LUCKSTONE - 1), x, y,
+                    FALSE, TRUE);
+            if (Blind)
+                You("kick %s loose!", something);
+            else {
+                You("kick loose some ornamental coins and gems!");
+                newsym(x, y);
+            }
+            /* prevent endless milking */
+            ({ int _lv = (T_LOOTED); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted = _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
+            return 1;
+        } else if (!rn2(4)) {
+            if (dunlev(&u.uz) < dunlevs_in_dungeon(&u.uz)) {
+                fall_through(FALSE, 0);
+                return 1;
+            } else
+                return kick_ouch(x, y, kickobjnam);
+        }
+        return kick_ouch(x, y, kickobjnam);
+    }
+    if (IS_ALTAR(lev_get(maploc_x, maploc_y).typ)) {
+        if (Levitation)
+            return kick_dumb(x, y);
+        You("kick %s.", (Blind ? something : "the altar"));
+        altar_wrath(x, y);
+        if (!rn2(3))
+            return kick_ouch(x, y, kickobjnam);
+        exercise(A_DEX, TRUE);
+        return 1;
+    }
+    if (IS_FOUNTAIN(lev_get(maploc_x, maploc_y).typ)) {
+        if (Levitation)
+            return kick_dumb(x, y);
+        You("kick %s.", (Blind ? something : "the fountain"));
+        if (!rn2(3))
+            return kick_ouch(x, y, kickobjnam);
+        /* make metal boots rust */
+        if (uarmf && rn2(3))
+            if (water_damage(uarmf, "metal boots", TRUE) == ER_NOTHING) {
+                Your("boots get wet.");
+                /* could cause short-lived fumbling here */
+            }
+        exercise(A_DEX, TRUE);
+        return 1;
+    }
+    if (IS_GRAVE(lev_get(maploc_x, maploc_y).typ)) {
+        if (Levitation)
+            return kick_dumb(x, y);
+        if (rn2(4))
+            return kick_ouch(x, y, kickobjnam);
+        exercise(A_WIS, FALSE);
+        if (Role_if(PM_ARCHEOLOGIST) || Role_if(PM_SAMURAI)
+            || ((u.ualign.type == A_LAWFUL) && (u.ualign.record > -10))) {
+            adjalign(-sgn(u.ualign.type));
+        }
+        ({ int _lv = (ROOM); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        ({ int _lv = (0); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; });
+        (void) mksobj_at(ROCK, x, y, TRUE, FALSE);
+        del_engr_at(x, y);
+        if (Blind)
+            pline("Crack!  %s broke!", Something);
+        else {
+            pline_The("headstone topples over and breaks!");
+            newsym(x, y);
+        }
+        return 1;
+    }
+    if (lev_get(maploc_x, maploc_y).typ == IRONBARS)
+        return kick_ouch(x, y, kickobjnam);
+    if (IS_TREE(lev_get(maploc_x, maploc_y).typ)) {
+        struct obj *treefruit;
+
+        /* nothing, fruit or trouble? 75:23.5:1.5% */
+        if (rn2(3)) {
+            if (!rn2(6) && !(mvitals[PM_KILLER_BEE].mvflags & G_GONE))
+                You_hear("a low buzzing."); /* a warning */
+            return kick_ouch(x, y, kickobjnam);
+        }
+        if (rn2(15) && !(lev_get(maploc_x, maploc_y).looted & TREE_LOOTED)
+            && (treefruit = rnd_treefruit_at(x, y))) {
+            long nfruit = 8L - rnl(7), nfall;
+            short frtype = treefruit->otyp;
+
+            treefruit->quan = nfruit;
+            treefruit->owt = weight(treefruit);
+            if (is_plural(treefruit))
+                pline("Some %s fall from the tree!", xname(treefruit));
+            else
+                pline("%s falls from the tree!", An(xname(treefruit)));
+            nfall = scatter(x, y, 2, MAY_HIT, treefruit);
+            if (nfall != nfruit) {
+                /* scatter left some in the tree, but treefruit
+                 * may not refer to the correct object */
+                treefruit = mksobj(frtype, TRUE, FALSE);
+                treefruit->quan = nfruit - nfall;
+                pline("%ld %s got caught in the branches.",
+                      nfruit - nfall, xname(treefruit));
+                dealloc_obj(treefruit);
+            }
+            exercise(A_DEX, TRUE);
+            exercise(A_WIS, TRUE); /* discovered a new food source! */
+            newsym(x, y);
+            ({ int _lv = (TREE_LOOTED); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
+            return 1;
+        } else if (!(lev_get(maploc_x, maploc_y).looted & TREE_SWARM)) {
+            int cnt = rnl(4) + 2;
+            int made = 0;
+            coord mm;
+
+            mm.x = x;
+            mm.y = y;
+            while (cnt--) {
+                if (enexto(&mm, mm.x, mm.y, &mons[PM_KILLER_BEE])
+                    && makemon(&mons[PM_KILLER_BEE], mm.x, mm.y,
+                               MM_ANGRY))
+                    made++;
+            }
+            if (made)
+                pline("You've attracted the tree's former occupants!");
+            else
+                You("smell stale honey.");
+            ({ int _lv = (TREE_SWARM); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
+            return 1;
+        }
+        return kick_ouch(x, y, kickobjnam);
+    }
+    if (IS_SINK(lev_get(maploc_x, maploc_y).typ)) {
+        int gend = poly_gender();
+        short washerndx = (gend == 1 || (gend == 2 && rn2(2)))
+                              ? PM_INCUBUS
+                              : PM_SUCCUBUS;
+
+        if (Levitation)
+            return kick_dumb(x, y);
+        if (rn2(5)) {
+            if (!Deaf)
+                pline("Klunk!  The pipes vibrate noisily.");
+            else
+                pline("Klunk!");
+            exercise(A_DEX, TRUE);
+            return 1;
+        } else if (!(lev_get(maploc_x, maploc_y).looted & S_LPUDDING) && !rn2(3)
+                   && !(mvitals[PM_BLACK_PUDDING].mvflags & G_GONE)) {
+            if (Blind)
+                You_hear("a gushing sound.");
+            else
+                pline("A %s ooze gushes up from the drain!",
+                      hcolor(NH_BLACK));
+            (void) makemon(&mons[PM_BLACK_PUDDING], x, y, NO_MM_FLAGS);
+            exercise(A_DEX, TRUE);
+            newsym(x, y);
+            ({ int _lv = (S_LPUDDING); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
+            return 1;
+        } else if (!(lev_get(maploc_x, maploc_y).looted & S_LDWASHER) && !rn2(3)
+                   && !(mvitals[washerndx].mvflags & G_GONE)) {
+            /* can't resist... */
+            pline("%s returns!", (Blind ? Something : "The dish washer"));
+            if (makemon(&mons[washerndx], x, y, NO_MM_FLAGS))
+                newsym(x, y);
+            ({ int _lv = (S_LDWASHER); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
+            exercise(A_DEX, TRUE);
+            return 1;
+        } else if (!rn2(3)) {
+            if (Blind && Deaf)
+                Sprintf(buf, " %s", body_part(FACE));
+            else
+                buf[0] = '\0';
+            pline("%s%s%s.", !Deaf ? "Flupp! " : "",
+                  !Blind
+                      ? "Muddy waste pops up from the drain"
+                      : !Deaf
+                          ? "You hear a sloshing sound"  /* Deaf-aware */
+                          : "Something splashes you in the", buf);
+            if (!(lev_get(maploc_x, maploc_y).looted & S_LRING)) { /* once per sink */
+                if (!Blind)
+                    You_see("a ring shining in its midst.");
+                (void) mkobj_at(RING_CLASS, x, y, TRUE);
+                newsym(x, y);
+                exercise(A_DEX, TRUE);
+                exercise(A_WIS, TRUE); /* a discovery! */
+                ({ int _lv = (S_LRING); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
+            }
+            return 1;
+        }
+        return kick_ouch(x, y, kickobjnam);
+    }
+    if (lev_get(maploc_x, maploc_y).typ == STAIRS || lev_get(maploc_x, maploc_y).typ == LADDER
+        || IS_STWALL(lev_get(maploc_x, maploc_y).typ)) {
+        if (!IS_STWALL(lev_get(maploc_x, maploc_y).typ) && lev_get(maploc_x, maploc_y).ladder == LA_DOWN)
+            return kick_dumb(x, y);
+        return kick_ouch(x, y, kickobjnam);
+    }
+    return kick_dumb(x, y);
+}
+
 int
 dokick()
 {
     int x, y;
     int avrg_attrib;
-    int dmg = 0, glyph, oldglyph = -1;
+    int oldglyph = -1;
     register struct monst *mtmp;
     boolean no_kick = FALSE;
-    char buf[BUFSZ], kickobjnam[BUFSZ];
+    char kickobjnam[BUFSZ];
 
     kickobjnam[0] = '\0';
     if (nolimbs(youmonst.data) || slithy(youmonst.data)) {
@@ -907,7 +1269,7 @@ dokick()
 
     if (!isok(x, y)) {
         maploc_ok = FALSE;
-        goto ouch;
+        return kick_ouch(x, y, kickobjnam);
     }
     maploc_x = x;
     maploc_y = y;
@@ -926,43 +1288,8 @@ dokick()
      * the floor at that spot.]
      */
 
-    if (mtmp) {
-        /* save mtmp->data (for recoil) in case mtmp gets killed */
-        struct permonst *mdat = mtmp->data;
-
-        kick_monster(mtmp, x, y);
-        glyph = glyph_at(x, y);
-        /* see comment in attack_checks() */
-        if (DEADMONSTER(mtmp)) { /* DEADMONSTER() */
-            /* if we mapped an invisible monster and immediately
-               killed it, we don't want to forget what we thought
-               was there before the kick */
-            if (glyph != oldglyph && glyph_is_invisible(glyph))
-                show_glyph(x, y, oldglyph);
-        } else if (!canspotmon(mtmp)
-                   /* check <x,y>; monster that evades kick by jumping
-                      to an unseen square doesn't leave an I behind */
-                   && mtmp->mx == x && mtmp->my == y
-                   && !glyph_is_invisible(glyph)
-                   && !(u.uswallow && mtmp == u.ustuck)) {
-            map_invisible(x, y);
-        }
-        /* recoil if floating */
-        if ((Is_airlevel(&u.uz) || Levitation) && context.move) {
-            int range;
-
-            range =
-                ((int) pm_get(youmonst.data)->cwt + (weight_cap() + inv_weight()));
-            if (range < 1)
-                range = 1; /* divide by zero avoidance */
-            range = (3 * (int) pm_get(mdat)->cwt) / range;
-
-            if (range < 1)
-                range = 1;
-            hurtle(-u.dx, -u.dy, range, TRUE);
-        }
-        return 1;
-    }
+    if (mtmp)
+        return kick_hit_monster(mtmp, x, y, oldglyph);
     (void) unmap_invisible(x, y);
     if (is_pool(x, y) ^ !!u.uinwater) {
         /* objects normally can't be removed from water by kicking */
@@ -977,306 +1304,18 @@ dokick()
                 hurtle(-u.dx, -u.dy, 1, TRUE); /* assume it's light */
             return 1;
         }
-        goto ouch;
+        return kick_ouch(x, y, kickobjnam);
     }
 
-    if (!IS_DOOR(lev_get(maploc_x, maploc_y).typ)) {
-        if (lev_get(maploc_x, maploc_y).typ == SDOOR) {
-            if (!Levitation && rn2(30) < avrg_attrib) {
-                cvt_sdoor_to_door(maploc_x, maploc_y); /* ->typ = DOOR */
-                pline("Crash!  %s a secret door!",
-                      /* don't "kick open" when it's locked
-                         unless it also happens to be trapped */
-                      (lev_get(maploc_x, maploc_y).doormask & (D_LOCKED | D_TRAPPED)) == D_LOCKED
-                          ? "Your kick uncovers"
-                          : "You kick open");
-                exercise(A_DEX, TRUE);
-                if (lev_get(maploc_x, maploc_y).doormask & D_TRAPPED) {
-                    ({ int _lv = (D_NODOOR); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; });
-                    b_trapped("door", FOOT);
-                } else if (lev_get(maploc_x, maploc_y).doormask != D_NODOOR
-                           && !(lev_get(maploc_x, maploc_y).doormask & D_LOCKED))
-                    ({ int _lv = (D_ISOPEN); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; });
-                feel_newsym(x, y); /* we know it's gone */
-                if (lev_get(maploc_x, maploc_y).doormask == D_ISOPEN
-                    || lev_get(maploc_x, maploc_y).doormask == D_NODOOR)
-                    unblock_point(x, y); /* vision */
-                return 1;
-            } else
-                goto ouch;
-        }
-        if (lev_get(maploc_x, maploc_y).typ == SCORR) {
-            if (!Levitation && rn2(30) < avrg_attrib) {
-                pline("Crash!  You kick open a secret passage!");
-                exercise(A_DEX, TRUE);
-                ({ int _lv = (CORR); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-                feel_newsym(x, y); /* we know it's gone */
-                unblock_point(x, y); /* vision */
-                return 1;
-            } else
-                goto ouch;
-        }
-        if (IS_THRONE(lev_get(maploc_x, maploc_y).typ)) {
-            register int i;
-            if (Levitation)
-                goto dumb;
-            if ((Luck < 0 || lev_get(maploc_x, maploc_y).doormask) && !rn2(3)) {
-                ({ int _lv = (ROOM); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-                ({ int _lv = (0); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; }); /* don't leave loose ends.. */
-                (void) mkgold((long) rnd(200), x, y);
-                if (Blind)
-                    pline("CRASH!  You destroy it.");
-                else {
-                    pline("CRASH!  You destroy the throne.");
-                    newsym(x, y);
-                }
-                exercise(A_DEX, TRUE);
-                return 1;
-            } else if (Luck > 0 && !rn2(3) && !lev_get(maploc_x, maploc_y).looted) {
-                (void) mkgold((long) rn1(201, 300), x, y);
-                i = Luck + 1;
-                if (i > 6)
-                    i = 6;
-                while (i--)
-                    (void) mksobj_at(
-                        rnd_class(DILITHIUM_CRYSTAL, LUCKSTONE - 1), x, y,
-                        FALSE, TRUE);
-                if (Blind)
-                    You("kick %s loose!", something);
-                else {
-                    You("kick loose some ornamental coins and gems!");
-                    newsym(x, y);
-                }
-                /* prevent endless milking */
-                ({ int _lv = (T_LOOTED); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted = _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
-                return 1;
-            } else if (!rn2(4)) {
-                if (dunlev(&u.uz) < dunlevs_in_dungeon(&u.uz)) {
-                    fall_through(FALSE, 0);
-                    return 1;
-                } else
-                    goto ouch;
-            }
-            goto ouch;
-        }
-        if (IS_ALTAR(lev_get(maploc_x, maploc_y).typ)) {
-            if (Levitation)
-                goto dumb;
-            You("kick %s.", (Blind ? something : "the altar"));
-            altar_wrath(x, y);
-            if (!rn2(3))
-                goto ouch;
-            exercise(A_DEX, TRUE);
-            return 1;
-        }
-        if (IS_FOUNTAIN(lev_get(maploc_x, maploc_y).typ)) {
-            if (Levitation)
-                goto dumb;
-            You("kick %s.", (Blind ? something : "the fountain"));
-            if (!rn2(3))
-                goto ouch;
-            /* make metal boots rust */
-            if (uarmf && rn2(3))
-                if (water_damage(uarmf, "metal boots", TRUE) == ER_NOTHING) {
-                    Your("boots get wet.");
-                    /* could cause short-lived fumbling here */
-                }
-            exercise(A_DEX, TRUE);
-            return 1;
-        }
-        if (IS_GRAVE(lev_get(maploc_x, maploc_y).typ)) {
-            if (Levitation)
-                goto dumb;
-            if (rn2(4))
-                goto ouch;
-            exercise(A_WIS, FALSE);
-            if (Role_if(PM_ARCHEOLOGIST) || Role_if(PM_SAMURAI)
-                || ((u.ualign.type == A_LAWFUL) && (u.ualign.record > -10))) {
-                adjalign(-sgn(u.ualign.type));
-            }
-            ({ int _lv = (ROOM); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            ({ int _lv = (0); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.doormask = _lv; lev_put(_lx, _ly, _lr); _lr.doormask; });
-            (void) mksobj_at(ROCK, x, y, TRUE, FALSE);
-            del_engr_at(x, y);
-            if (Blind)
-                pline("Crack!  %s broke!", Something);
-            else {
-                pline_The("headstone topples over and breaks!");
-                newsym(x, y);
-            }
-            return 1;
-        }
-        if (lev_get(maploc_x, maploc_y).typ == IRONBARS)
-            goto ouch;
-        if (IS_TREE(lev_get(maploc_x, maploc_y).typ)) {
-            struct obj *treefruit;
-
-            /* nothing, fruit or trouble? 75:23.5:1.5% */
-            if (rn2(3)) {
-                if (!rn2(6) && !(mvitals[PM_KILLER_BEE].mvflags & G_GONE))
-                    You_hear("a low buzzing."); /* a warning */
-                goto ouch;
-            }
-            if (rn2(15) && !(lev_get(maploc_x, maploc_y).looted & TREE_LOOTED)
-                && (treefruit = rnd_treefruit_at(x, y))) {
-                long nfruit = 8L - rnl(7), nfall;
-                short frtype = treefruit->otyp;
-
-                treefruit->quan = nfruit;
-                treefruit->owt = weight(treefruit);
-                if (is_plural(treefruit))
-                    pline("Some %s fall from the tree!", xname(treefruit));
-                else
-                    pline("%s falls from the tree!", An(xname(treefruit)));
-                nfall = scatter(x, y, 2, MAY_HIT, treefruit);
-                if (nfall != nfruit) {
-                    /* scatter left some in the tree, but treefruit
-                     * may not refer to the correct object */
-                    treefruit = mksobj(frtype, TRUE, FALSE);
-                    treefruit->quan = nfruit - nfall;
-                    pline("%ld %s got caught in the branches.",
-                          nfruit - nfall, xname(treefruit));
-                    dealloc_obj(treefruit);
-                }
-                exercise(A_DEX, TRUE);
-                exercise(A_WIS, TRUE); /* discovered a new food source! */
-                newsym(x, y);
-                ({ int _lv = (TREE_LOOTED); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
-                return 1;
-            } else if (!(lev_get(maploc_x, maploc_y).looted & TREE_SWARM)) {
-                int cnt = rnl(4) + 2;
-                int made = 0;
-                coord mm;
-
-                mm.x = x;
-                mm.y = y;
-                while (cnt--) {
-                    if (enexto(&mm, mm.x, mm.y, &mons[PM_KILLER_BEE])
-                        && makemon(&mons[PM_KILLER_BEE], mm.x, mm.y,
-                                   MM_ANGRY))
-                        made++;
-                }
-                if (made)
-                    pline("You've attracted the tree's former occupants!");
-                else
-                    You("smell stale honey.");
-                ({ int _lv = (TREE_SWARM); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
-                return 1;
-            }
-            goto ouch;
-        }
-        if (IS_SINK(lev_get(maploc_x, maploc_y).typ)) {
-            int gend = poly_gender();
-            short washerndx = (gend == 1 || (gend == 2 && rn2(2)))
-                                  ? PM_INCUBUS
-                                  : PM_SUCCUBUS;
-
-            if (Levitation)
-                goto dumb;
-            if (rn2(5)) {
-                if (!Deaf)
-                    pline("Klunk!  The pipes vibrate noisily.");
-                else
-                    pline("Klunk!");
-                exercise(A_DEX, TRUE);
-                return 1;
-            } else if (!(lev_get(maploc_x, maploc_y).looted & S_LPUDDING) && !rn2(3)
-                       && !(mvitals[PM_BLACK_PUDDING].mvflags & G_GONE)) {
-                if (Blind)
-                    You_hear("a gushing sound.");
-                else
-                    pline("A %s ooze gushes up from the drain!",
-                          hcolor(NH_BLACK));
-                (void) makemon(&mons[PM_BLACK_PUDDING], x, y, NO_MM_FLAGS);
-                exercise(A_DEX, TRUE);
-                newsym(x, y);
-                ({ int _lv = (S_LPUDDING); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
-                return 1;
-            } else if (!(lev_get(maploc_x, maploc_y).looted & S_LDWASHER) && !rn2(3)
-                       && !(mvitals[washerndx].mvflags & G_GONE)) {
-                /* can't resist... */
-                pline("%s returns!", (Blind ? Something : "The dish washer"));
-                if (makemon(&mons[washerndx], x, y, NO_MM_FLAGS))
-                    newsym(x, y);
-                ({ int _lv = (S_LDWASHER); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
-                exercise(A_DEX, TRUE);
-                return 1;
-            } else if (!rn2(3)) {
-                if (Blind && Deaf)
-                    Sprintf(buf, " %s", body_part(FACE));
-                else
-                    buf[0] = '\0';
-                pline("%s%s%s.", !Deaf ? "Flupp! " : "",
-                      !Blind
-                          ? "Muddy waste pops up from the drain"
-                          : !Deaf
-                              ? "You hear a sloshing sound"  /* Deaf-aware */
-                              : "Something splashes you in the", buf);
-                if (!(lev_get(maploc_x, maploc_y).looted & S_LRING)) { /* once per sink */
-                    if (!Blind)
-                        You_see("a ring shining in its midst.");
-                    (void) mkobj_at(RING_CLASS, x, y, TRUE);
-                    newsym(x, y);
-                    exercise(A_DEX, TRUE);
-                    exercise(A_WIS, TRUE); /* a discovery! */
-                    ({ int _lv = (S_LRING); int _lx = (maploc_x), _ly = (maploc_y); struct rm _lr = lev_get(_lx, _ly); _lr.looted |= _lv; lev_put(_lx, _ly, _lr); _lr.looted; });
-                }
-                return 1;
-            }
-            goto ouch;
-        }
-        if (lev_get(maploc_x, maploc_y).typ == STAIRS || lev_get(maploc_x, maploc_y).typ == LADDER
-            || IS_STWALL(lev_get(maploc_x, maploc_y).typ)) {
-            if (!IS_STWALL(lev_get(maploc_x, maploc_y).typ) && lev_get(maploc_x, maploc_y).ladder == LA_DOWN)
-                goto dumb;
- ouch:
-            pline("Ouch!  That hurts!");
-            exercise(A_DEX, FALSE);
-            exercise(A_STR, FALSE);
-            if (isok(x, y)) {
-                if (Blind)
-                    feel_location(x, y); /* we know we hit it */
-                if (is_drawbridge_wall(x, y) >= 0) {
-                    pline_The("drawbridge is unaffected.");
-                    /* update maploc to refer to the drawbridge */
-                    (void) find_drawbridge(&x, &y);
-                    maploc_x = x;
-                    maploc_y = y;
-                    maploc_ok = TRUE;
-                }
-            }
-            if (!rn2(3))
-                set_wounded_legs(RIGHT_SIDE, 5 + rnd(5));
-            dmg = rnd(ACURR(A_CON) > 15 ? 3 : 5);
-            losehp(Maybe_Half_Phys(dmg), kickstr(buf, kickobjnam), KILLED_BY);
-            if (Is_airlevel(&u.uz) || Levitation)
-                hurtle(-u.dx, -u.dy, rn1(2, 4), TRUE); /* assume it's heavy */
-            return 1;
-        }
-        goto dumb;
-    }
+        return kick_terrain(x, y, avrg_attrib, kickobjnam);
 
     if (lev_get(maploc_x, maploc_y).doormask == D_ISOPEN || lev_get(maploc_x, maploc_y).doormask == D_BROKEN
-        || lev_get(maploc_x, maploc_y).doormask == D_NODOOR) {
- dumb:
-        exercise(A_DEX, FALSE);
-        if (martial() || ACURR(A_DEX) >= 16 || rn2(3)) {
-            You("kick at empty space.");
-            if (Blind)
-                feel_location(x, y);
-        } else {
-            pline("Dumb move!  You strain a muscle.");
-            exercise(A_STR, FALSE);
-            set_wounded_legs(RIGHT_SIDE, 5 + rnd(5));
-        }
-        if ((Is_airlevel(&u.uz) || Levitation) && rn2(2))
-            hurtle(-u.dx, -u.dy, 1, TRUE);
-        return 1; /* uses a turn */
-    }
+        || lev_get(maploc_x, maploc_y).doormask == D_NODOOR)
+        return kick_dumb(x, y);
 
     /* not enough leverage to kick open doors while levitating */
     if (Levitation)
-        goto ouch;
+        return kick_ouch(x, y, kickobjnam);
 
     return dokick_door(x, y, avrg_attrib);
 }

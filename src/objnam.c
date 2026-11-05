@@ -2919,10 +2919,13 @@ struct robj_state {
     int i, unlabeled;
 };
 /* where readobjnam_match() resumes in its name-matching code */
-enum robj_entry { RO_RETRY, RO_SRCH, RO_WIZTRAP, RO_ANY, RO_TYPFND };
+enum robj_entry { RO_RETRY, RO_SRCH, RO_WIZTRAP, RO_ANY, RO_TYPFND, RO_GOLD };
 static int readobjnam_strip(struct robj_state *);
+static int readobjnam_parse1(struct robj_state *, char *);
+static int readobjnam_parse2(struct robj_state *);
 static struct obj *readobjnam_match(struct robj_state *, int);
 static struct obj *readobjnam_rest(struct robj_state *);
+static int readobjnam_wiztrap(char *);
 
 /*
  * Return something wished for.  Specifying a null pointer for
@@ -2936,16 +2939,6 @@ readobjnam(bp, no_wish)
 register char *bp;
 struct obj *no_wish;
 {
-    register char *p;
-    register int i;
-    int cnt, spe, spesgn, typ, very, rechrg;
-    int blessed, uncursed, iscursed, ispoisoned, isgreased;
-    int eroded, eroded2, erodeproof, locked, unlocked, broken;
-    int halfeaten, mntmp, contents;
-    int islit, unlabeled, ishistoric, isdiluted, trapped;
-    int tmp, tinv, tvariety;
-    int wetness, gsize = 0;
-    int ftype = context.current_fruit;
     char fruitbuf[BUFSZ], globbuf[BUFSZ];
     /* Fruits may not mess up the ability to wish for real objects (since
      * you can leave a fruit in a bones file and it will be added to
@@ -2961,27 +2954,31 @@ struct obj *no_wish;
      * "2 3 alarm chilis".  Currently this isn't allowed; options.c
      * automatically sticks 'candied' in front of such names.
      */
-    char oclass;
-    char *un, *dn, *actualn, *origbp = bp;
-    const char *name = 0;
     struct robj_state st;
     struct obj *otmp;
     int entry;
 
-    cnt = spe = spesgn = typ = 0;
-    very = rechrg = blessed = uncursed = iscursed = ispoisoned =
-        isgreased = eroded = eroded2 = erodeproof = halfeaten =
-        islit = unlabeled = ishistoric = isdiluted = trapped =
-        locked = unlocked = broken = 0;
-    tvariety = RANDOM_TIN;
-    mntmp = NON_PM;
+    st.cnt = st.spe = st.spesgn = st.typ = 0;
+    st.very = st.rechrg = st.blessed = st.uncursed = st.iscursed =
+        st.ispoisoned = st.isgreased = st.eroded = st.eroded2 =
+        st.erodeproof = st.halfeaten = st.islit = st.unlabeled =
+        st.ishistoric = st.isdiluted = st.trapped = st.locked =
+        st.unlocked = st.broken = 0;
+    st.tvariety = RANDOM_TIN;
+    st.mntmp = NON_PM;
 #define UNDEFINED 0
 #define EMPTY 1
 #define SPINACH 2
-    contents = UNDEFINED;
-    oclass = 0;
-    actualn = dn = un = 0;
-    wetness = 0;
+    st.contents = UNDEFINED;
+    st.oclass = 0;
+    st.actualn = st.dn = st.un = 0;
+    st.wetness = st.gsize = 0;
+    st.ftype = context.current_fruit;
+    st.name = 0;
+    st.origbp = st.bp = bp;
+    st.p = 0;
+    st.i = 0;
+    st.fruitbuf = fruitbuf;
 
     if (!bp) {
         entry = RO_ANY;
@@ -2998,29 +2995,37 @@ struct obj *no_wish;
     Strcpy(fruitbuf, bp);
 
     /* strip leading prefix words; the loop lives in readobjnam_strip() */
-    st.bp = bp, st.cnt = cnt, st.spe = spe, st.spesgn = spesgn;
-    st.very = very, st.blessed = blessed, st.uncursed = uncursed;
-    st.iscursed = iscursed, st.ispoisoned = ispoisoned;
-    st.isgreased = isgreased, st.eroded = eroded, st.eroded2 = eroded2;
-    st.erodeproof = erodeproof, st.halfeaten = halfeaten;
-    st.islit = islit, st.unlabeled = unlabeled, st.ishistoric = ishistoric;
-    st.isdiluted = isdiluted, st.trapped = trapped, st.locked = locked;
-    st.unlocked = unlocked, st.broken = broken, st.contents = contents;
-    st.wetness = wetness, st.gsize = gsize;
-    st.rechrg = rechrg, st.p = p;
     entry = readobjnam_strip(&st);
-    bp = st.bp, cnt = st.cnt, spe = st.spe, spesgn = st.spesgn;
-    very = st.very, blessed = st.blessed, uncursed = st.uncursed;
-    iscursed = st.iscursed, ispoisoned = st.ispoisoned;
-    isgreased = st.isgreased, eroded = st.eroded, eroded2 = st.eroded2;
-    erodeproof = st.erodeproof, halfeaten = st.halfeaten;
-    islit = st.islit, unlabeled = st.unlabeled, ishistoric = st.ishistoric;
-    isdiluted = st.isdiluted, trapped = st.trapped, locked = st.locked;
-    unlocked = st.unlocked, broken = st.broken, contents = st.contents;
-    wetness = st.wetness, gsize = st.gsize;
-    rechrg = st.rechrg, p = st.p;
     if (entry)
         goto handoff;
+
+    entry = readobjnam_parse1(&st, globbuf);
+    if (entry == RO_RETRY)
+        entry = readobjnam_parse2(&st);
+    if (entry == RO_GOLD) {
+        otmp = mksobj(GOLD_PIECE, FALSE, FALSE);
+        otmp->quan = (long) st.cnt;
+        otmp->owt = weight(otmp);
+        context.botl = 1;
+        return otmp;
+    }
+ handoff:
+    return readobjnam_match(&st, entry);
+}
+
+static int
+readobjnam_parse1(s, globbuf)
+struct robj_state *s;
+char *globbuf;
+{
+    register char *p = s->p;
+    register int i = s->i;
+    int cnt = s->cnt, typ = s->typ, mntmp = s->mntmp;
+    int contents = s->contents, tvariety = s->tvariety, tmp, tinv;
+    char oclass = s->oclass;
+    char *bp = s->bp, *un = s->un, *dn = s->dn, *actualn = s->actualn;
+    const char *name = s->name;
+    int entry;
 
     if (!cnt)
         cnt = 1; /* will be changed to 2 if makesingular() changes string */
@@ -3183,6 +3188,28 @@ struct obj *no_wish;
         }
     }
 
+    entry = RO_RETRY;
+ handoff:
+    s->bp = bp, s->p = p, s->i = i, s->cnt = cnt, s->typ = typ;
+    s->mntmp = mntmp, s->contents = contents, s->tvariety = tvariety;
+    s->oclass = oclass, s->name = name, s->un = un, s->dn = dn;
+    s->actualn = actualn;
+    return entry;
+}
+
+static int
+readobjnam_parse2(s)
+struct robj_state *s;
+{
+    register char *p = s->p;
+    register int i = s->i;
+    int cnt = s->cnt, typ = s->typ, mntmp = s->mntmp;
+    char oclass = s->oclass;
+    char *bp = s->bp, *un = s->un, *dn = s->dn, *actualn = s->actualn;
+    int blessed = s->blessed, iscursed = s->iscursed;
+    int unlabeled = s->unlabeled, trapped = s->trapped;
+    int entry;
+
     /* Alternate spellings (pick-ax, silver sabre, &c) */
     {
         const struct alt_spellings *as = spellings;
@@ -3256,11 +3283,8 @@ struct obj *no_wish;
             cnt = 5000;
         else if (cnt < 1)
             cnt = 1;
-        otmp = mksobj(GOLD_PIECE, FALSE, FALSE);
-        otmp->quan = (long) cnt;
-        otmp->owt = weight(otmp);
-        context.botl = 1;
-        return otmp;
+        entry = RO_GOLD;
+        goto handoff;
     }
 
     /* check for single character object class code ("/" for wand, &c) */
@@ -3372,23 +3396,10 @@ struct obj *no_wish;
 
     entry = RO_RETRY;
  handoff:
-    st.cnt = cnt, st.spe = spe, st.spesgn = spesgn, st.typ = typ;
-    st.very = very, st.rechrg = rechrg, st.blessed = blessed;
-    st.uncursed = uncursed, st.iscursed = iscursed;
-    st.ispoisoned = ispoisoned, st.isgreased = isgreased;
-    st.eroded = eroded, st.eroded2 = eroded2;
-    st.erodeproof = erodeproof, st.locked = locked;
-    st.unlocked = unlocked, st.broken = broken;
-    st.halfeaten = halfeaten, st.mntmp = mntmp;
-    st.contents = contents, st.islit = islit;
-    st.ishistoric = ishistoric, st.isdiluted = isdiluted;
-    st.trapped = trapped, st.tvariety = tvariety;
-    st.wetness = wetness, st.gsize = gsize, st.ftype = ftype;
-    st.oclass = oclass, st.name = name;
-    st.bp = bp, st.p = p, st.i = i, st.unlabeled = unlabeled;
-    st.un = un, st.dn = dn, st.actualn = actualn, st.origbp = origbp;
-    st.fruitbuf = fruitbuf;
-    return readobjnam_match(&st, entry);
+    s->bp = bp, s->p = p, s->i = i, s->cnt = cnt, s->typ = typ;
+    s->mntmp = mntmp, s->oclass = oclass, s->un = un, s->dn = dn;
+    s->actualn = actualn, s->blessed = blessed, s->iscursed = iscursed;
+    return entry;
 }
 
 /* strip leading prefix words (count, enchantment, status, etc.) from s->bp;
@@ -3605,6 +3616,126 @@ struct robj_state *s;
     s->wetness = wetness, s->gsize = gsize;
     s->p = p, s->rechrg = rechrg;
     return rc;
+}
+
+/* wizard-mode traps and terrain for readobjnam_match(); nonzero if the
+   wish was handled and the caller should return &zeroobj */
+static int
+readobjnam_wiztrap(bp)
+char *bp;
+{
+    char *p;
+    boolean madeterrain = FALSE;
+    int trap, x = u.ux, y = u.uy;
+
+    for (trap = NO_TRAP + 1; trap < TRAPNUM; trap++) {
+        struct trap *t;
+        const char *tname;
+
+        tname = defsyms[trap_to_defsym(trap)].explanation;
+        if (strncmpi(tname, bp, strlen(tname)))
+            continue;
+        /* found it; avoid stupid mistakes */
+        if (is_hole(trap) && !Can_fall_thru(&u.uz))
+            trap = ROCKTRAP;
+        if ((t = maketrap(x, y, trap)) != 0) {
+            trap = t->ttyp;
+            tname = defsyms[trap_to_defsym(trap)].explanation;
+            pline("%s%s.", An(tname),
+                  (trap != MAGIC_PORTAL) ? "" : " to nowhere");
+        } else
+            pline("Creation of %s failed.", an(tname));
+        return 1;
+    }
+
+    /* furniture and terrain (use at your own risk; can clobber stairs
+       or place furniture on existing traps which shouldn't be allowed) */
+    p = eos(bp);
+    if (!BSTRCMPI(bp, p - 8, "fountain")) {
+        ({ int _lv = (FOUNTAIN); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        level.flags.nfountains++;
+        if (!strncmpi(bp, "magic ", 6))
+            ({ int _lv = (1); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.blessedftn = _lv; lev_put(_lx, _ly, _lr); _lr.blessedftn; });
+        pline("A %sfountain.", lev_get(x, y).blessedftn ? "magic " : "");
+        madeterrain = TRUE;
+    } else if (!BSTRCMPI(bp, p - 6, "throne")) {
+        ({ int _lv = (THRONE); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        pline("A throne.");
+        madeterrain = TRUE;
+    } else if (!BSTRCMPI(bp, p - 4, "sink")) {
+        ({ int _lv = (SINK); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        level.flags.nsinks++;
+        pline("A sink.");
+        madeterrain = TRUE;
+
+    /* ("water" matches "potion of water" rather than terrain) */
+    } else if (!BSTRCMPI(bp, p - 4, "pool")
+               || !BSTRCMPI(bp, p - 4, "moat")) {
+        ({ int _lv = (!BSTRCMPI(bp, p - 4, "pool") ? POOL : MOAT); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        del_engr_at(x, y);
+        pline("A %s.", (lev_get(x, y).typ == POOL) ? "pool" : "moat");
+        /* Must manually make kelp! */
+        water_damage_chain(level.objects[x][y], TRUE);
+        madeterrain = TRUE;
+
+    /* also matches "molten lava" */
+    } else if (!BSTRCMPI(bp, p - 4, "lava")) {
+        ({ int _lv = (LAVAPOOL); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        del_engr_at(x, y);
+        pline("A pool of molten lava.");
+        if (!(Levitation || Flying))
+            pooleffects(FALSE);
+        madeterrain = TRUE;
+    } else if (!BSTRCMPI(bp, p - 5, "altar")) {
+        aligntyp al;
+
+        ({ int _lv = (ALTAR); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        if (!strncmpi(bp, "chaotic ", 8))
+            al = A_CHAOTIC;
+        else if (!strncmpi(bp, "neutral ", 8))
+            al = A_NEUTRAL;
+        else if (!strncmpi(bp, "lawful ", 7))
+            al = A_LAWFUL;
+        else if (!strncmpi(bp, "unaligned ", 10))
+            al = A_NONE;
+        else /* -1 - A_CHAOTIC, 0 - A_NEUTRAL, 1 - A_LAWFUL */
+            al = !rn2(6) ? A_NONE : (rn2((int) A_LAWFUL + 2) - 1);
+        ({ int _lv = (Align2amask(al)); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.altarmask = _lv; lev_put(_lx, _ly, _lr); _lr.altarmask; });
+        pline("%s altar.", An(align_str(al)));
+        madeterrain = TRUE;
+    } else if (!BSTRCMPI(bp, p - 5, "grave")
+               || !BSTRCMPI(bp, p - 9, "headstone")) {
+        make_grave(x, y, (char *) 0);
+        pline("%s.", IS_GRAVE(lev_get(x, y).typ) ? "A grave"
+                                        : "Can't place a grave here");
+        madeterrain = TRUE;
+    } else if (!BSTRCMPI(bp, p - 4, "tree")) {
+        ({ int _lv = (TREE); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        pline("A tree.");
+        block_point(x, y);
+        madeterrain = TRUE;
+    } else if (!BSTRCMPI(bp, p - 4, "bars")) {
+        ({ int _lv = (IRONBARS); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
+        pline("Iron bars.");
+        madeterrain = TRUE;
+    }
+
+    if (madeterrain) {
+        feel_newsym(x, y); /* map the spot where the wish occurred */
+        /* hero started at <x,y> but might not be there anymore (create
+           lava, decline to die, and get teleported away to safety) */
+        if (u.uinwater && !is_pool(u.ux, u.uy)) {
+            u.uinwater = 0; /* leave the water */
+            docrt();
+            vision_full_recalc = 1;
+        } else if (u.utrap && u.utraptype == TT_LAVA
+                   && !is_lava(u.ux, u.uy)) {
+            reset_utrap(FALSE);
+        }
+        /* cast 'const' away; caller won't modify this */
+        return 1;
+    }
+    return 0;
 }
 
 /* name-matching half of readobjnam(); entry picks the resume point */
@@ -3836,120 +3967,9 @@ int entry;
      * Disallow such topology tweaks for WIZKIT startup wishes.
      */
  wiztrap:
-    if (wizard && !program_state.wizkit_wishing) {
-        
-        boolean madeterrain = FALSE;
-        int trap, x = u.ux, y = u.uy;
-
-        for (trap = NO_TRAP + 1; trap < TRAPNUM; trap++) {
-            struct trap *t;
-            const char *tname;
-
-            tname = defsyms[trap_to_defsym(trap)].explanation;
-            if (strncmpi(tname, bp, strlen(tname)))
-                continue;
-            /* found it; avoid stupid mistakes */
-            if (is_hole(trap) && !Can_fall_thru(&u.uz))
-                trap = ROCKTRAP;
-            if ((t = maketrap(x, y, trap)) != 0) {
-                trap = t->ttyp;
-                tname = defsyms[trap_to_defsym(trap)].explanation;
-                pline("%s%s.", An(tname),
-                      (trap != MAGIC_PORTAL) ? "" : " to nowhere");
-            } else
-                pline("Creation of %s failed.", an(tname));
-            return (struct obj *) &zeroobj;
-        }
-
-        /* furniture and terrain (use at your own risk; can clobber stairs
-           or place furniture on existing traps which shouldn't be allowed) */
-        
-        p = eos(bp);
-        if (!BSTRCMPI(bp, p - 8, "fountain")) {
-            ({ int _lv = (FOUNTAIN); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            level.flags.nfountains++;
-            if (!strncmpi(bp, "magic ", 6))
-                ({ int _lv = (1); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.blessedftn = _lv; lev_put(_lx, _ly, _lr); _lr.blessedftn; });
-            pline("A %sfountain.", lev_get(x, y).blessedftn ? "magic " : "");
-            madeterrain = TRUE;
-        } else if (!BSTRCMPI(bp, p - 6, "throne")) {
-            ({ int _lv = (THRONE); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            pline("A throne.");
-            madeterrain = TRUE;
-        } else if (!BSTRCMPI(bp, p - 4, "sink")) {
-            ({ int _lv = (SINK); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            level.flags.nsinks++;
-            pline("A sink.");
-            madeterrain = TRUE;
-
-        /* ("water" matches "potion of water" rather than terrain) */
-        } else if (!BSTRCMPI(bp, p - 4, "pool")
-                   || !BSTRCMPI(bp, p - 4, "moat")) {
-            ({ int _lv = (!BSTRCMPI(bp, p - 4, "pool") ? POOL : MOAT); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            del_engr_at(x, y);
-            pline("A %s.", (lev_get(x, y).typ == POOL) ? "pool" : "moat");
-            /* Must manually make kelp! */
-            water_damage_chain(level.objects[x][y], TRUE);
-            madeterrain = TRUE;
-
-        /* also matches "molten lava" */
-        } else if (!BSTRCMPI(bp, p - 4, "lava")) {
-            ({ int _lv = (LAVAPOOL); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            del_engr_at(x, y);
-            pline("A pool of molten lava.");
-            if (!(Levitation || Flying))
-                pooleffects(FALSE);
-            madeterrain = TRUE;
-        } else if (!BSTRCMPI(bp, p - 5, "altar")) {
-            aligntyp al;
-
-            ({ int _lv = (ALTAR); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            if (!strncmpi(bp, "chaotic ", 8))
-                al = A_CHAOTIC;
-            else if (!strncmpi(bp, "neutral ", 8))
-                al = A_NEUTRAL;
-            else if (!strncmpi(bp, "lawful ", 7))
-                al = A_LAWFUL;
-            else if (!strncmpi(bp, "unaligned ", 10))
-                al = A_NONE;
-            else /* -1 - A_CHAOTIC, 0 - A_NEUTRAL, 1 - A_LAWFUL */
-                al = !rn2(6) ? A_NONE : (rn2((int) A_LAWFUL + 2) - 1);
-            ({ int _lv = (Align2amask(al)); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.altarmask = _lv; lev_put(_lx, _ly, _lr); _lr.altarmask; });
-            pline("%s altar.", An(align_str(al)));
-            madeterrain = TRUE;
-        } else if (!BSTRCMPI(bp, p - 5, "grave")
-                   || !BSTRCMPI(bp, p - 9, "headstone")) {
-            make_grave(x, y, (char *) 0);
-            pline("%s.", IS_GRAVE(lev_get(x, y).typ) ? "A grave"
-                                            : "Can't place a grave here");
-            madeterrain = TRUE;
-        } else if (!BSTRCMPI(bp, p - 4, "tree")) {
-            ({ int _lv = (TREE); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            pline("A tree.");
-            block_point(x, y);
-            madeterrain = TRUE;
-        } else if (!BSTRCMPI(bp, p - 4, "bars")) {
-            ({ int _lv = (IRONBARS); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; });
-            pline("Iron bars.");
-            madeterrain = TRUE;
-        }
-
-        if (madeterrain) {
-            feel_newsym(x, y); /* map the spot where the wish occurred */
-            /* hero started at <x,y> but might not be there anymore (create
-               lava, decline to die, and get teleported away to safety) */
-            if (u.uinwater && !is_pool(u.ux, u.uy)) {
-                u.uinwater = 0; /* leave the water */
-                docrt();
-                vision_full_recalc = 1;
-            } else if (u.utrap && u.utraptype == TT_LAVA
-                       && !is_lava(u.ux, u.uy)) {
-                reset_utrap(FALSE);
-            }
-            /* cast 'const' away; caller won't modify this */
-            return (struct obj *) &zeroobj;
-        }
-    } /* end of wizard mode traps and terrain */
+    if (wizard && !program_state.wizkit_wishing
+        && readobjnam_wiztrap(bp))
+        return (struct obj *) &zeroobj;
 
     if (!oclass && !typ) {
         if (!strncmpi(bp, "polearm", 7)) {

@@ -1374,6 +1374,10 @@ const char *action;
     return !strcmp(action, "wear") || !strcmp(action, "put on");
 }
 
+static boolean getobj_unusable(struct obj *, const char *);
+static boolean getobj_inappropriate(struct obj *, const char *, boolean);
+static boolean getobj_unlisted(struct obj *, const char *, const char *);
+
 /*
  * getobj returns:
  *      struct obj *xxx:        object to do something with.
@@ -1457,122 +1461,25 @@ register const char *let, *word;
         if (!*let || index(let, otmp->oclass)
             || (usegold && otmp->invlet == GOLD_SYM)
             || (useboulder && otmp->otyp == BOULDER)) {
-            register int otyp = otmp->otyp;
-
             bp[foo++] = otmp->invlet;
 /* clang-format off */
 /* *INDENT-OFF* */
             /* ugly check: remove inappropriate things */
-            if (
-                (taking_off(word) /* exclude if not worn */
-                 && !(otmp->owornmask & (W_ARMOR | W_ACCESSORY)))
-             || (putting_on(word) /* exclude if already worn */
-                 && (otmp->owornmask & (W_ARMOR | W_ACCESSORY)))
-             || (!strcmp(word, "ready")    /* exclude when wielded... */
-                 && ((otmp == uwep || (otmp == uswapwep && u.twoweap))
-                     && otmp->quan == 1L)) /* ...unless more than one */
-             || ((!strcmp(word, "dip") || !strcmp(word, "grease"))
-                 && inaccessible_equipment(otmp, (const char *) 0, FALSE))
-             ) {
+            if (getobj_unusable(otmp, word)) {
                 foo--;
                 foox++;
             }
             /* Second ugly check; unlike the first it won't trigger an
              * "else" in "you don't have anything else to ___".
              */
-            else if (
-                (putting_on(word)
-                 && ((otmp->oclass == FOOD_CLASS && otmp->otyp != MEAT_RING)
-                     || (otmp->oclass == TOOL_CLASS && otyp != BLINDFOLD
-                         && otyp != TOWEL && otyp != LENSES)))
-             || (!strcmp(word, "wield")
-                 && (otmp->oclass == TOOL_CLASS && !is_weptool(otmp)))
-             || (!strcmp(word, "eat") && !is_edible(otmp))
-             || (!strcmp(word, "sacrifice")
-                 && (otyp != CORPSE && otyp != AMULET_OF_YENDOR
-                     && otyp != FAKE_AMULET_OF_YENDOR))
-             || (!strcmp(word, "write with")
-                 && (otmp->oclass == TOOL_CLASS
-                     && otyp != MAGIC_MARKER && otyp != TOWEL))
-             || (!strcmp(word, "tin")
-                 && (otyp != CORPSE || !tinnable(otmp)))
-             || (!strcmp(word, "rub")
-                 && ((otmp->oclass == TOOL_CLASS && otyp != OIL_LAMP
-                      && otyp != MAGIC_LAMP && otyp != BRASS_LANTERN)
-                     || (otmp->oclass == GEM_CLASS && !is_graystone(otmp))))
-             || (!strcmp(word, "use or apply")
-                 /* Picks, axes, pole-weapons, bullwhips */
-                 && ((otmp->oclass == WEAPON_CLASS
-                      && !is_pick(otmp) && !is_axe(otmp)
-                      && !is_pole(otmp) && otyp != BULLWHIP)
-                     || (otmp->oclass == POTION_CLASS
-                         /* only applicable potion is oil, and it will only
-                            be offered as a choice when already discovered */
-                         && (otyp != POT_OIL || !otmp->dknown
-                             || !oc_get(&objects[POT_OIL])->oc_name_known))
-                     || (otmp->oclass == FOOD_CLASS
-                         && otyp != CREAM_PIE && otyp != EUCALYPTUS_LEAF)
-                     || (otmp->oclass == GEM_CLASS && !is_graystone(otmp))))
-             || (!strcmp(word, "invoke")
-                 && !otmp->oartifact
-                 && !oc_get(&objects[otyp])->oc_unique
-                 && (otyp != FAKE_AMULET_OF_YENDOR || otmp->known)
-                 && otyp != CRYSTAL_BALL /* synonym for apply */
-                 /* note: presenting the possibility of invoking non-artifact
-                    mirrors and/or lamps is simply a cruel deception... */
-                 && otyp != MIRROR
-                 && otyp != MAGIC_LAMP
-                 && (otyp != OIL_LAMP /* don't list known oil lamp */
-                     || (otmp->dknown && oc_get(&objects[OIL_LAMP])->oc_name_known)))
-             || (!strcmp(word, "untrap with")
-                 && ((otmp->oclass == TOOL_CLASS && otyp != CAN_OF_GREASE)
-                     || (otmp->oclass == POTION_CLASS
-                         /* only applicable potion is oil, and it will only
-                            be offered as a choice when already discovered */
-                         && (otyp != POT_OIL || !otmp->dknown
-                             || !oc_get(&objects[POT_OIL])->oc_name_known))))
-             || (!strcmp(word, "tip") && !Is_container(otmp)
-                 /* include horn of plenty if sufficiently discovered */
-                 && (otmp->otyp != HORN_OF_PLENTY || !otmp->dknown
-                     || !oc_get(&objects[HORN_OF_PLENTY])->oc_name_known))
-             || (!strcmp(word, "charge") && !is_chargeable(otmp))
-             || (!strcmp(word, "open") && otyp != TIN)
-             || (!strcmp(word, "call") && !objtyp_is_callable(otyp))
-             || (!strcmp(word, "adjust") && otmp->oclass == COIN_CLASS
-                 && !usegold)
-             ) {
+            else if (getobj_inappropriate(otmp, word, usegold)) {
                 foo--;
             }
             /* Third ugly check:  acceptable but not listed as likely
              * candidates in the prompt or in the inventory subset if
              * player responds with '?'.
              */
-            else if (
-             /* ugly check for unworn armor that can't be worn */
-                (putting_on(word) && *let == ARMOR_CLASS
-                 && !canwearobj(otmp, &dummymask, FALSE))
-             /* or armor with 'P' or 'R' or accessory with 'W' or 'T' */
-             || ((putting_on(word) || taking_off(word))
-                 && ((*let == ARMOR_CLASS) ^ (otmp->oclass == ARMOR_CLASS)))
-             /* or unsuitable items rubbed on known touchstone */
-             || (!strncmp(word, "rub on the stone", 16)
-                 && *let == GEM_CLASS && otmp->dknown
-                 && oc_get(&objects[otyp])->oc_name_known)
-             /* suppress corpses on astral, amulets elsewhere */
-             || (!strcmp(word, "sacrifice")
-                 /* (!astral && amulet) || (astral && !amulet) */
-                 && (!Is_astralevel(&u.uz) ^ (otmp->oclass != AMULET_CLASS)))
-             /* suppress container being stashed into */
-             || (!strcmp(word, "stash") && !ck_bag(otmp))
-             /* worn armor (shirt, suit) covered by worn armor (suit, cloak)
-                or accessory (ring) covered by cursed worn armor (gloves) */
-             || (taking_off(word)
-                 && inaccessible_equipment(otmp, (const char *) 0,
-                                      (boolean) (otmp->oclass == RING_CLASS)))
-             || (!strcmp(word, "write on")
-                 && (!(otyp == SCR_BLANK_PAPER || otyp == SPE_BLANK_PAPER)
-                     || !otmp->dknown || !oc_get(&objects[otyp])->oc_name_known))
-             ) {
+            else if (getobj_unlisted(otmp, word, let)) {
                 /* acceptable but not listed as likely candidate */
                 foo--;
                 allowall = TRUE;
@@ -1783,6 +1690,140 @@ register const char *let, *word;
         }
     }
     return otmp;
+}
+
+/* getobj(): item can't be used with this command at all */
+static boolean
+getobj_unusable(otmp, word)
+struct obj *otmp;
+const char *word;
+{
+/* clang-format off */
+/* *INDENT-OFF* */
+    return ((taking_off(word) /* exclude if not worn */
+             && !(otmp->owornmask & (W_ARMOR | W_ACCESSORY)))
+         || (putting_on(word) /* exclude if already worn */
+             && (otmp->owornmask & (W_ARMOR | W_ACCESSORY)))
+         || (!strcmp(word, "ready")    /* exclude when wielded... */
+             && ((otmp == uwep || (otmp == uswapwep && u.twoweap))
+                 && otmp->quan == 1L)) /* ...unless more than one */
+         || ((!strcmp(word, "dip") || !strcmp(word, "grease"))
+             && inaccessible_equipment(otmp, (const char *) 0, FALSE)));
+/* *INDENT-ON* */
+/* clang-format on */
+}
+
+/* getobj(): item is listed as a candidate but doesn't fit this command */
+static boolean
+getobj_inappropriate(otmp, word, usegold)
+struct obj *otmp;
+const char *word;
+boolean usegold;
+{
+    int otyp = otmp->otyp;
+
+/* clang-format off */
+/* *INDENT-OFF* */
+    return ((putting_on(word)
+             && ((otmp->oclass == FOOD_CLASS && otmp->otyp != MEAT_RING)
+                 || (otmp->oclass == TOOL_CLASS && otyp != BLINDFOLD
+                     && otyp != TOWEL && otyp != LENSES)))
+         || (!strcmp(word, "wield")
+             && (otmp->oclass == TOOL_CLASS && !is_weptool(otmp)))
+         || (!strcmp(word, "eat") && !is_edible(otmp))
+         || (!strcmp(word, "sacrifice")
+             && (otyp != CORPSE && otyp != AMULET_OF_YENDOR
+                 && otyp != FAKE_AMULET_OF_YENDOR))
+         || (!strcmp(word, "write with")
+             && (otmp->oclass == TOOL_CLASS
+                 && otyp != MAGIC_MARKER && otyp != TOWEL))
+         || (!strcmp(word, "tin")
+             && (otyp != CORPSE || !tinnable(otmp)))
+         || (!strcmp(word, "rub")
+             && ((otmp->oclass == TOOL_CLASS && otyp != OIL_LAMP
+                  && otyp != MAGIC_LAMP && otyp != BRASS_LANTERN)
+                 || (otmp->oclass == GEM_CLASS && !is_graystone(otmp))))
+         || (!strcmp(word, "use or apply")
+             /* Picks, axes, pole-weapons, bullwhips */
+             && ((otmp->oclass == WEAPON_CLASS
+                  && !is_pick(otmp) && !is_axe(otmp)
+                  && !is_pole(otmp) && otyp != BULLWHIP)
+                 || (otmp->oclass == POTION_CLASS
+                     /* only applicable potion is oil, and it will only
+                        be offered as a choice when already discovered */
+                     && (otyp != POT_OIL || !otmp->dknown
+                         || !oc_get(&objects[POT_OIL])->oc_name_known))
+                 || (otmp->oclass == FOOD_CLASS
+                     && otyp != CREAM_PIE && otyp != EUCALYPTUS_LEAF)
+                 || (otmp->oclass == GEM_CLASS && !is_graystone(otmp))))
+         || (!strcmp(word, "invoke")
+             && !otmp->oartifact
+             && !oc_get(&objects[otyp])->oc_unique
+             && (otyp != FAKE_AMULET_OF_YENDOR || otmp->known)
+             && otyp != CRYSTAL_BALL /* synonym for apply */
+             /* note: presenting the possibility of invoking non-artifact
+                mirrors and/or lamps is simply a cruel deception... */
+             && otyp != MIRROR
+             && otyp != MAGIC_LAMP
+             && (otyp != OIL_LAMP /* don't list known oil lamp */
+                 || (otmp->dknown && oc_get(&objects[OIL_LAMP])->oc_name_known)))
+         || (!strcmp(word, "untrap with")
+             && ((otmp->oclass == TOOL_CLASS && otyp != CAN_OF_GREASE)
+                 || (otmp->oclass == POTION_CLASS
+                     /* only applicable potion is oil, and it will only
+                        be offered as a choice when already discovered */
+                     && (otyp != POT_OIL || !otmp->dknown
+                         || !oc_get(&objects[POT_OIL])->oc_name_known))))
+         || (!strcmp(word, "tip") && !Is_container(otmp)
+             /* include horn of plenty if sufficiently discovered */
+             && (otmp->otyp != HORN_OF_PLENTY || !otmp->dknown
+                 || !oc_get(&objects[HORN_OF_PLENTY])->oc_name_known))
+         || (!strcmp(word, "charge") && !is_chargeable(otmp))
+         || (!strcmp(word, "open") && otyp != TIN)
+         || (!strcmp(word, "call") && !objtyp_is_callable(otyp))
+         || (!strcmp(word, "adjust") && otmp->oclass == COIN_CLASS
+             && !usegold));
+/* *INDENT-ON* */
+/* clang-format on */
+}
+
+/* getobj(): acceptable item that is left out of the prompt's candidate list */
+static boolean
+getobj_unlisted(otmp, word, let)
+struct obj *otmp;
+const char *word;
+const char *let;
+{
+    int otyp = otmp->otyp;
+    long dummymask;
+
+/* clang-format off */
+/* *INDENT-OFF* */
+    return ((putting_on(word) && *let == ARMOR_CLASS
+             && !canwearobj(otmp, &dummymask, FALSE))
+         /* or armor with 'P' or 'R' or accessory with 'W' or 'T' */
+         || ((putting_on(word) || taking_off(word))
+             && ((*let == ARMOR_CLASS) ^ (otmp->oclass == ARMOR_CLASS)))
+         /* or unsuitable items rubbed on known touchstone */
+         || (!strncmp(word, "rub on the stone", 16)
+             && *let == GEM_CLASS && otmp->dknown
+             && oc_get(&objects[otyp])->oc_name_known)
+         /* suppress corpses on astral, amulets elsewhere */
+         || (!strcmp(word, "sacrifice")
+             /* (!astral && amulet) || (astral && !amulet) */
+             && (!Is_astralevel(&u.uz) ^ (otmp->oclass != AMULET_CLASS)))
+         /* suppress container being stashed into */
+         || (!strcmp(word, "stash") && !ck_bag(otmp))
+         /* worn armor (shirt, suit) covered by worn armor (suit, cloak)
+            or accessory (ring) covered by cursed worn armor (gloves) */
+         || (taking_off(word)
+             && inaccessible_equipment(otmp, (const char *) 0,
+                                  (boolean) (otmp->oclass == RING_CLASS)))
+         || (!strcmp(word, "write on")
+             && (!(otyp == SCR_BLANK_PAPER || otyp == SPE_BLANK_PAPER)
+                 || !otmp->dknown || !oc_get(&objects[otyp])->oc_name_known)));
+/* *INDENT-ON* */
+/* clang-format on */
 }
 
 void

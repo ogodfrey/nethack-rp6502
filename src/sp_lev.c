@@ -5228,6 +5228,8 @@ struct sp_coder *coder;
     opvar_free(vname);
 }
 
+STATIC_DCL void FDECL(sp_coder_sel, (struct sp_coder *));
+
 /* sp_level_coder() continued: the opcodes from SPO_COPY on (split so
    that each function fits a code slot). */
 STATIC_OVL void
@@ -5445,6 +5447,20 @@ sp_lev *lvl;
         case SPO_SHUFFLE_ARRAY:
             spo_shuffle_array(coder);
             break;
+        default:
+            sp_coder_sel(coder);
+            break;
+        }
+}
+
+/* Selection opcodes, split out of sp_coder_rest() to fit a code slot. */
+STATIC_OVL void
+sp_coder_sel(coder)
+struct sp_coder *coder;
+{
+    static const char nhFunc[] = "sp_level_coder";
+
+    switch (coder->opcode) {
         case SPO_SEL_ADD: /* actually, logical or */
         {
             struct opvar *sel1, *sel2, *pt;

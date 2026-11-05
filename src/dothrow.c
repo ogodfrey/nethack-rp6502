@@ -19,6 +19,8 @@ STATIC_DCL void FDECL(breakmsg, (struct obj *, BOOLEAN_P));
 STATIC_DCL boolean FDECL(toss_up, (struct obj *, BOOLEAN_P));
 STATIC_DCL void FDECL(sho_obj_return_to_u, (struct obj * obj));
 STATIC_DCL boolean FDECL(mhurtle_step, (genericptr_t, int, int));
+STATIC_DCL int FDECL(throw_range, (struct obj *, BOOLEAN_P, int *));
+STATIC_DCL void FDECL(returning_hit_hero, (struct obj *));
 
 static NEARDATA const char toss_objs[] = { ALLOW_COUNT, COIN_CLASS,
                                            ALL_CLASSES, WEAPON_CLASS, 0 };
@@ -1082,6 +1084,104 @@ struct obj *obj;
     }
 }
 
+/* a returning missile that failed to be caught hits the hero instead */
+static void
+returning_hit_hero(obj)
+struct obj *obj;
+{
+    int dmg = rn2(2);
+
+    if (!dmg) {
+        pline(Blind ? "%s lands %s your %s."
+                    : "%s back to you, landing %s your %s.",
+              Blind ? Something : Tobjnam(obj, "return"),
+              Levitation ? "beneath" : "at",
+              makeplural(body_part(FOOT)));
+    } else {
+        dmg += rnd(3);
+        pline(Blind ? "%s your %s!"
+                    : "%s back toward you, hitting your %s!",
+              Tobjnam(obj, Blind ? "hit" : "fly"),
+              body_part(ARM));
+        if (obj->oartifact)
+            (void) artifact_hit((struct monst *) 0, &youmonst,
+                                obj, &dmg, 0);
+        losehp(Maybe_Half_Phys(dmg), killer_xname(obj),
+               KILLED_BY);
+    }
+}
+
+/* range of a thrown object (not dropped or boomeranging); *urange_p
+   receives the hero's own hurtle range when airborne */
+static int
+throw_range(obj, tethered_weapon, urange_p)
+struct obj *obj;
+boolean tethered_weapon;
+int *urange_p;
+{
+    boolean crossbowing;
+    int range, urange;
+
+    /* crossbow range is independent of strength */
+    crossbowing = (ammo_and_launcher(obj, uwep)
+                   && weapon_type(uwep) == P_CROSSBOW);
+    urange = (crossbowing ? 18 : (int) ACURRSTR) / 2;
+    /* balls are easy to throw or at least roll;
+     * also, this insures the maximum range of a ball is greater
+     * than 1, so the effects from throwing attached balls are
+     * actually possible
+     */
+    if (obj->otyp == HEAVY_IRON_BALL)
+        range = urange - (int) (obj->owt / 100);
+    else
+        range = urange - (int) (obj->owt / 40);
+    if (obj == uball) {
+        if (u.ustuck)
+            range = 1;
+        else if (range >= 5)
+            range = 5;
+    }
+    if (range < 1)
+        range = 1;
+
+    if (is_ammo(obj)) {
+        if (ammo_and_launcher(obj, uwep)) {
+            if (crossbowing)
+                range = BOLT_LIM;
+            else
+                range++;
+        } else if (obj->oclass != GEM_CLASS)
+            range /= 2;
+    }
+
+    if (Is_airlevel(&u.uz) || Levitation) {
+        /* action, reaction... */
+        urange -= range;
+        if (urange < 1)
+            urange = 1;
+        range -= urange;
+        if (range < 1)
+            range = 1;
+    }
+
+    if (obj->otyp == BOULDER)
+        range = 20; /* you must be giant */
+    else if (obj->oartifact == ART_MJOLLNIR)
+        range = (range + 1) / 2; /* it's heavy */
+    else if (tethered_weapon) /* primary weapon is aklys */
+        /* if an aklys is going to return, range is limited by the
+           length of the attached cord [implicit aspect of item] */
+        range = min(range, BOLT_LIM / 2);
+    else if (obj == uball && u.utrap && u.utraptype == TT_INFLOOR)
+        range = 1;
+
+    if (Underwater)
+        range = 1;
+
+    *urange_p = urange;
+    return range;
+}
+
 /* throw an object, NB: obj may be consumed in the process */
 void
 throwit(obj, wep_mask, twoweap)
@@ -1091,7 +1191,7 @@ boolean twoweap; /* used to restore twoweapon mode if wielded weapon returns */
 {
     register struct monst *mon;
     int range, urange;
-    boolean crossbowing, clear_thrownobj = FALSE,
+    boolean clear_thrownobj = FALSE,
             impaired = (Confusion || Stunned || Blind
                         || Hallucination || Fumbling),
             tethered_weapon = (obj->otyp == AKLYS && (wep_mask & W_WEP) != 0);
@@ -1195,62 +1295,7 @@ boolean twoweap; /* used to restore twoweapon mode if wielded weapon returns */
             goto throwit_return;
         }
     } else {
-        /* crossbow range is independent of strength */
-        crossbowing = (ammo_and_launcher(obj, uwep)
-                       && weapon_type(uwep) == P_CROSSBOW);
-        urange = (crossbowing ? 18 : (int) ACURRSTR) / 2;
-        /* balls are easy to throw or at least roll;
-         * also, this insures the maximum range of a ball is greater
-         * than 1, so the effects from throwing attached balls are
-         * actually possible
-         */
-        if (obj->otyp == HEAVY_IRON_BALL)
-            range = urange - (int) (obj->owt / 100);
-        else
-            range = urange - (int) (obj->owt / 40);
-        if (obj == uball) {
-            if (u.ustuck)
-                range = 1;
-            else if (range >= 5)
-                range = 5;
-        }
-        if (range < 1)
-            range = 1;
-
-        if (is_ammo(obj)) {
-            if (ammo_and_launcher(obj, uwep)) {
-                if (crossbowing)
-                    range = BOLT_LIM;
-                else
-                    range++;
-            } else if (obj->oclass != GEM_CLASS)
-                range /= 2;
-        }
-
-        if (Is_airlevel(&u.uz) || Levitation) {
-            /* action, reaction... */
-            urange -= range;
-            if (urange < 1)
-                urange = 1;
-            range -= urange;
-            if (range < 1)
-                range = 1;
-        }
-
-        if (obj->otyp == BOULDER)
-            range = 20; /* you must be giant */
-        else if (obj->oartifact == ART_MJOLLNIR)
-            range = (range + 1) / 2; /* it's heavy */
-        else if (tethered_weapon) /* primary weapon is aklys */
-            /* if an aklys is going to return, range is limited by the
-               length of the attached cord [implicit aspect of item] */
-            range = min(range, BOLT_LIM / 2);
-        else if (obj == uball && u.utrap && u.utraptype == TT_INFLOOR)
-            range = 1;
-
-        if (Underwater)
-            range = 1;
-
+        range = throw_range(obj, tethered_weapon, &urange);
         mon = bhit(u.dx, u.dy, range,
                    tethered_weapon ? THROWN_TETHERED_WEAPON : THROWN_WEAPON,
                    (int FDECL((*), (MONST_P, OBJ_P))) 0,
@@ -1328,26 +1373,7 @@ boolean twoweap; /* used to restore twoweapon mode if wielded weapon returns */
                     if (cansee(bhitpos.x, bhitpos.y))
                         newsym(bhitpos.x, bhitpos.y);
                 } else {
-                    int dmg = rn2(2);
-
-                    if (!dmg) {
-                        pline(Blind ? "%s lands %s your %s."
-                                    : "%s back to you, landing %s your %s.",
-                              Blind ? Something : Tobjnam(obj, "return"),
-                              Levitation ? "beneath" : "at",
-                              makeplural(body_part(FOOT)));
-                    } else {
-                        dmg += rnd(3);
-                        pline(Blind ? "%s your %s!"
-                                    : "%s back toward you, hitting your %s!",
-                              Tobjnam(obj, Blind ? "hit" : "fly"),
-                              body_part(ARM));
-                        if (obj->oartifact)
-                            (void) artifact_hit((struct monst *) 0, &youmonst,
-                                                obj, &dmg, 0);
-                        losehp(Maybe_Half_Phys(dmg), killer_xname(obj),
-                               KILLED_BY);
-                    }
+                    returning_hit_hero(obj);
 
                     if (u.uswallow)
                         goto swallowit;

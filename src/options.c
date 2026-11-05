@@ -2047,6 +2047,314 @@ char c;
 }
 
 STATIC_DCL boolean FDECL(parseoptions_rest, (char *, BOOLEAN_P, BOOLEAN_P, BOOLEAN_P));
+STATIC_DCL boolean FDECL(parseoptions_font, (char *, BOOLEAN_P, BOOLEAN_P, BOOLEAN_P));
+STATIC_DCL boolean FDECL(parseoptions_paranoid, (char *, BOOLEAN_P, BOOLEAN_P));
+STATIC_DCL boolean FDECL(parseoptions_pickup_types, (char *, BOOLEAN_P, BOOLEAN_P, BOOLEAN_P));
+STATIC_DCL boolean FDECL(parseoptions_pickup_burden, (char *, BOOLEAN_P, BOOLEAN_P, BOOLEAN_P));
+STATIC_DCL boolean FDECL(parseoptions_align_status, (char *, BOOLEAN_P, BOOLEAN_P));
+
+/* parseoptions() helpers for the font, paranoid_confirmation,
+   pickup_burden, and pickup_types options (split to fit a code slot) */
+STATIC_OVL boolean
+parseoptions_align_status(opts, negated, retval)
+char *opts;
+boolean negated, retval;
+{
+    char *op;
+    const char *fullname = "align_status";
+
+    op = string_for_opt(opts, negated);
+    if ((op != empty_optstr) && !negated) {
+        if (!strncmpi(op, "left", sizeof "left" - 1))
+            iflags.wc_align_status = ALIGN_LEFT;
+        else if (!strncmpi(op, "top", sizeof "top" - 1))
+            iflags.wc_align_status = ALIGN_TOP;
+        else if (!strncmpi(op, "right", sizeof "right" - 1))
+            iflags.wc_align_status = ALIGN_RIGHT;
+        else if (!strncmpi(op, "bottom", sizeof "bottom" - 1))
+            iflags.wc_align_status = ALIGN_BOTTOM;
+        else {
+            config_error_add("Unknown %s parameter '%s'", fullname, op);
+            return FALSE;
+        }
+    } else if (negated) {
+        bad_negation(fullname, TRUE);
+        return FALSE;
+    }
+    return retval;
+}
+
+STATIC_OVL boolean
+parseoptions_pickup_burden(opts, negated, duplicate, retval)
+char *opts;
+boolean negated, duplicate, retval;
+{
+    char *op;
+    const char *fullname = "pickup_burden";
+
+    if (duplicate)
+        complain_about_duplicate(opts, 1);
+    if (negated) {
+        bad_negation(fullname, FALSE);
+        return FALSE;
+    } else if ((op = string_for_env_opt(fullname, opts, FALSE))
+                                        != empty_optstr) {
+        switch (lowc(*op)) {
+        case 'u': /* Unencumbered */
+            flags.pickup_burden = UNENCUMBERED;
+            break;
+        case 'b': /* Burdened (slight encumbrance) */
+            flags.pickup_burden = SLT_ENCUMBER;
+            break;
+        case 's': /* streSsed (moderate encumbrance) */
+            flags.pickup_burden = MOD_ENCUMBER;
+            break;
+        case 'n': /* straiNed (heavy encumbrance) */
+            flags.pickup_burden = HVY_ENCUMBER;
+            break;
+        case 'o': /* OverTaxed (extreme encumbrance) */
+        case 't':
+            flags.pickup_burden = EXT_ENCUMBER;
+            break;
+        case 'l': /* overLoaded */
+            flags.pickup_burden = OVERLOADED;
+            break;
+        default:
+            config_error_add("Unknown %s parameter '%s'", fullname, op);
+            return FALSE;
+        }
+    } else
+        return FALSE;
+    return retval;
+}
+
+/* parseoptions() helpers for the font, paranoid_confirmation, and
+   pickup_types options (split to fit a code slot) */
+STATIC_OVL boolean
+parseoptions_font(opts, negated, duplicate, retval)
+char *opts;
+boolean negated, duplicate, retval;
+{
+    char *op;
+    const char *fullname = "font";
+    int opttype = -1;
+    char *fontopts = opts + 4;
+
+    if (!strncmpi(fontopts, "map", 3) || !strncmpi(fontopts, "_map", 4))
+        opttype = MAP_OPTION;
+    else if (!strncmpi(fontopts, "message", 7)
+             || !strncmpi(fontopts, "_message", 8))
+        opttype = MESSAGE_OPTION;
+    else if (!strncmpi(fontopts, "text", 4)
+             || !strncmpi(fontopts, "_text", 5))
+        opttype = TEXT_OPTION;
+    else if (!strncmpi(fontopts, "menu", 4)
+             || !strncmpi(fontopts, "_menu", 5))
+        opttype = MENU_OPTION;
+    else if (!strncmpi(fontopts, "status", 6)
+             || !strncmpi(fontopts, "_status", 7))
+        opttype = STATUS_OPTION;
+    else if (!strncmpi(fontopts, "_size", 5)) {
+        if (!strncmpi(fontopts, "_size_map", 8))
+            opttype = MAP_OPTION;
+        else if (!strncmpi(fontopts, "_size_message", 12))
+            opttype = MESSAGE_OPTION;
+        else if (!strncmpi(fontopts, "_size_text", 9))
+            opttype = TEXT_OPTION;
+        else if (!strncmpi(fontopts, "_size_menu", 9))
+            opttype = MENU_OPTION;
+        else if (!strncmpi(fontopts, "_size_status", 11))
+            opttype = STATUS_OPTION;
+        else {
+            config_error_add("Unknown %s parameter '%s'", fullname, opts);
+            return FALSE;
+        }
+        if (duplicate)
+            complain_about_duplicate(opts, 1);
+        if (opttype > 0 && !negated
+            && (op = string_for_opt(opts, FALSE)) != empty_optstr) {
+            switch (opttype) {
+            case MAP_OPTION:
+                iflags.wc_fontsiz_map = atoi(op);
+                break;
+            case MESSAGE_OPTION:
+                iflags.wc_fontsiz_message = atoi(op);
+                break;
+            case TEXT_OPTION:
+                iflags.wc_fontsiz_text = atoi(op);
+                break;
+            case MENU_OPTION:
+                iflags.wc_fontsiz_menu = atoi(op);
+                break;
+            case STATUS_OPTION:
+                iflags.wc_fontsiz_status = atoi(op);
+                break;
+            }
+        }
+        return retval;
+    } else {
+        config_error_add("Unknown %s parameter '%s'", fullname, opts);
+        return FALSE;
+    }
+    if (opttype > 0
+        && (op = string_for_opt(opts, FALSE)) != empty_optstr) {
+        wc_set_font_name(opttype, op);
+#ifdef MAC
+        set_font_name(opttype, op);
+#endif
+        return retval;
+    } else if (negated) {
+        bad_negation(fullname, TRUE);
+        return FALSE;
+    }
+    return retval;
+}
+
+STATIC_OVL boolean
+parseoptions_paranoid(opts, negated, retval)
+char *opts;
+boolean negated, retval;
+{
+    char *op;
+    const char *fullname = "paranoid_confirmation";
+    int i;
+
+    /* at present we don't complain about duplicates for this
+       option, but we do throw away the old settings whenever
+       we process a new one [clearing old flags is essential
+       for handling default paranoid_confirm:pray sanely] */
+    flags.paranoia_bits = 0; /* clear all */
+    if (negated) {
+        flags.paranoia_bits = 0; /* [now redundant...] */
+    } else if ((op = string_for_opt(opts, TRUE)) != empty_optstr) {
+        char *pp, buf[BUFSZ];
+
+        strncpy(buf, op, sizeof buf - 1);
+        buf[sizeof buf - 1] = '\0';
+        op = mungspaces(buf);
+        for (;;) {
+            /* We're looking to parse
+               "paranoid_confirm:whichone wheretwo whothree"
+               and "paranoid_confirm:" prefix has already
+               been stripped off by the time we get here */
+            pp = index(op, ' ');
+            if (pp)
+                *pp = '\0';
+            /* we aren't matching option names but match_optname()
+               does what we want once we've broken the space
+               delimited aggregate into separate tokens */
+            for (i = 0; i < SIZE(paranoia); ++i) {
+                if (match_optname(op, paranoia[i].argname,
+                                  paranoia[i].argMinLen, FALSE)
+                    || (paranoia[i].synonym
+                        && match_optname(op, paranoia[i].synonym,
+                                         paranoia[i].synMinLen, FALSE))) {
+                    if (paranoia[i].flagmask)
+                        flags.paranoia_bits |= paranoia[i].flagmask;
+                    else /* 0 == "none", so clear all */
+                        flags.paranoia_bits = 0;
+                    break;
+                }
+            }
+            if (i == SIZE(paranoia)) {
+                /* didn't match anything, so arg is bad;
+                   any flags already set will stay set */
+                config_error_add("Unknown %s parameter '%s'", fullname, op);
+                return FALSE;
+            }
+            /* move on to next token */
+            if (pp)
+                op = pp + 1;
+            else
+                break; /* no next token */
+        } /* for(;;) */
+    } else
+        return FALSE;
+    return retval;
+}
+
+STATIC_OVL boolean
+parseoptions_pickup_types(opts, negated, duplicate, retval)
+char *opts;
+boolean negated, duplicate, retval;
+{
+    char *op;
+    const char *fullname = "pickup_types";
+    char ocl[MAXOCLASSES + 1], tbuf[MAXOCLASSES + 1], qbuf[QBUFSZ],
+         abuf[BUFSZ];
+    int oc_sym;
+    boolean badopt = FALSE, compat = (strlen(opts) <= 6), use_menu;
+    unsigned num;
+
+    if (duplicate)
+        complain_about_duplicate(opts, 1);
+    oc_to_str(flags.pickup_types, tbuf);
+    flags.pickup_types[0] = '\0'; /* all */
+    op = string_for_opt(opts, (compat || !initial));
+    if (op == empty_optstr) {
+        if (compat || negated || initial) {
+            /* for backwards compatibility, "pickup" without a
+               value is a synonym for autopickup of all types
+               (and during initialization, we can't prompt yet) */
+            flags.pickup = !negated;
+            return retval;
+        }
+        oc_to_str(flags.inv_order, ocl);
+        use_menu = TRUE;
+        if (flags.menu_style == MENU_TRADITIONAL
+            || flags.menu_style == MENU_COMBINATION) {
+            boolean wasspace;
+
+            use_menu = FALSE;
+            Sprintf(qbuf, "New %s: [%s am] (%s)", fullname, ocl,
+                    *tbuf ? tbuf : "all");
+            abuf[0] = '\0';
+            getlin(qbuf, abuf);
+            wasspace = (abuf[0] == ' '); /* before mungspaces */
+            op = mungspaces(abuf);
+            if (wasspace && !abuf[0])
+                ; /* one or more spaces will remove old value */
+            else if (!abuf[0] || abuf[0] == '\033')
+                op = tbuf; /* restore */
+            else if (abuf[0] == 'm')
+                use_menu = TRUE;
+            /* note: abuf[0]=='a' is already handled via clearing the
+               the old value (above) as a default action */
+        }
+        if (use_menu) {
+            if (wizard && !index(ocl, VENOM_SYM))
+                strkitten(ocl, VENOM_SYM);
+            (void) choose_classes_menu("Autopickup what?", 1, TRUE, ocl,
+                                       tbuf);
+            op = tbuf;
+        }
+    }
+    if (negated) {
+        bad_negation(fullname, TRUE);
+        return FALSE;
+    }
+    while (*op == ' ')
+        op++;
+    if (*op != 'a' && *op != 'A') {
+        num = 0;
+        while (*op) {
+            oc_sym = def_char_to_objclass(*op);
+            /* make sure all are valid obj symbols occurring once */
+            if (oc_sym != MAXOCLASSES
+                && !index(flags.pickup_types, oc_sym)) {
+                flags.pickup_types[num] = (char) oc_sym;
+                flags.pickup_types[++num] = '\0';
+            } else
+                badopt = TRUE;
+            op++;
+        }
+        if (badopt) {
+            config_error_add("Unknown %s parameter '%s'", fullname, op);
+            return FALSE;
+        }
+    }
+    return retval;
+}
 
 boolean
 parseoptions(opts, tinitial, tfrom_file)
@@ -2499,80 +2807,8 @@ boolean tinitial, tfrom_file;
 
     /* WINCAP
      * setting font options  */
-    fullname = "font";
-    if (!strncmpi(opts, fullname, 4)) {
-        int opttype = -1;
-        char *fontopts = opts + 4;
-
-        if (!strncmpi(fontopts, "map", 3) || !strncmpi(fontopts, "_map", 4))
-            opttype = MAP_OPTION;
-        else if (!strncmpi(fontopts, "message", 7)
-                 || !strncmpi(fontopts, "_message", 8))
-            opttype = MESSAGE_OPTION;
-        else if (!strncmpi(fontopts, "text", 4)
-                 || !strncmpi(fontopts, "_text", 5))
-            opttype = TEXT_OPTION;
-        else if (!strncmpi(fontopts, "menu", 4)
-                 || !strncmpi(fontopts, "_menu", 5))
-            opttype = MENU_OPTION;
-        else if (!strncmpi(fontopts, "status", 6)
-                 || !strncmpi(fontopts, "_status", 7))
-            opttype = STATUS_OPTION;
-        else if (!strncmpi(fontopts, "_size", 5)) {
-            if (!strncmpi(fontopts, "_size_map", 8))
-                opttype = MAP_OPTION;
-            else if (!strncmpi(fontopts, "_size_message", 12))
-                opttype = MESSAGE_OPTION;
-            else if (!strncmpi(fontopts, "_size_text", 9))
-                opttype = TEXT_OPTION;
-            else if (!strncmpi(fontopts, "_size_menu", 9))
-                opttype = MENU_OPTION;
-            else if (!strncmpi(fontopts, "_size_status", 11))
-                opttype = STATUS_OPTION;
-            else {
-                config_error_add("Unknown %s parameter '%s'", fullname, opts);
-                return FALSE;
-            }
-            if (duplicate)
-                complain_about_duplicate(opts, 1);
-            if (opttype > 0 && !negated
-                && (op = string_for_opt(opts, FALSE)) != empty_optstr) {
-                switch (opttype) {
-                case MAP_OPTION:
-                    iflags.wc_fontsiz_map = atoi(op);
-                    break;
-                case MESSAGE_OPTION:
-                    iflags.wc_fontsiz_message = atoi(op);
-                    break;
-                case TEXT_OPTION:
-                    iflags.wc_fontsiz_text = atoi(op);
-                    break;
-                case MENU_OPTION:
-                    iflags.wc_fontsiz_menu = atoi(op);
-                    break;
-                case STATUS_OPTION:
-                    iflags.wc_fontsiz_status = atoi(op);
-                    break;
-                }
-            }
-            return retval;
-        } else {
-            config_error_add("Unknown %s parameter '%s'", fullname, opts);
-            return FALSE;
-        }
-        if (opttype > 0
-            && (op = string_for_opt(opts, FALSE)) != empty_optstr) {
-            wc_set_font_name(opttype, op);
-#ifdef MAC
-            set_font_name(opttype, op);
-#endif
-            return retval;
-        } else if (negated) {
-            bad_negation(fullname, TRUE);
-            return FALSE;
-        }
-        return retval;
-    }
+    if (!strncmpi(opts, "font", 4))
+        return parseoptions_font(opts, negated, duplicate, retval);
 
 #ifdef CHANGE_COLOR
     if (match_optname(opts, "palette", 3, TRUE)
@@ -2876,27 +3112,8 @@ boolean tinitial, tfrom_file;
     /* WINCAP
      * align_status:[left|top|right|bottom] */
     fullname = "align_status";
-    if (match_optname(opts, fullname, sizeof "align_status" - 1, TRUE)) {
-        op = string_for_opt(opts, negated);
-        if ((op != empty_optstr) && !negated) {
-            if (!strncmpi(op, "left", sizeof "left" - 1))
-                iflags.wc_align_status = ALIGN_LEFT;
-            else if (!strncmpi(op, "top", sizeof "top" - 1))
-                iflags.wc_align_status = ALIGN_TOP;
-            else if (!strncmpi(op, "right", sizeof "right" - 1))
-                iflags.wc_align_status = ALIGN_RIGHT;
-            else if (!strncmpi(op, "bottom", sizeof "bottom" - 1))
-                iflags.wc_align_status = ALIGN_BOTTOM;
-            else {
-                config_error_add("Unknown %s parameter '%s'", fullname, op);
-                return FALSE;
-            }
-        } else if (negated) {
-            bad_negation(fullname, TRUE);
-            return FALSE;
-        }
-        return retval;
-    }
+    if (match_optname(opts, fullname, sizeof "align_status" - 1, TRUE))
+        return parseoptions_align_status(opts, negated, retval);
 
     /* WINCAP
      * align_message:[left|top|right|bottom] */
@@ -2944,61 +3161,8 @@ boolean tinitial, tfrom_file;
     /* user can change required response for some prompts (quit, die, hit),
        or add an extra prompt (pray, Remove) that isn't ordinarily there */
     fullname = "paranoid_confirmation";
-    if (match_optname(opts, fullname, 8, TRUE)) {
-        /* at present we don't complain about duplicates for this
-           option, but we do throw away the old settings whenever
-           we process a new one [clearing old flags is essential
-           for handling default paranoid_confirm:pray sanely] */
-        flags.paranoia_bits = 0; /* clear all */
-        if (negated) {
-            flags.paranoia_bits = 0; /* [now redundant...] */
-        } else if ((op = string_for_opt(opts, TRUE)) != empty_optstr) {
-            char *pp, buf[BUFSZ];
-
-            strncpy(buf, op, sizeof buf - 1);
-            buf[sizeof buf - 1] = '\0';
-            op = mungspaces(buf);
-            for (;;) {
-                /* We're looking to parse
-                   "paranoid_confirm:whichone wheretwo whothree"
-                   and "paranoid_confirm:" prefix has already
-                   been stripped off by the time we get here */
-                pp = index(op, ' ');
-                if (pp)
-                    *pp = '\0';
-                /* we aren't matching option names but match_optname()
-                   does what we want once we've broken the space
-                   delimited aggregate into separate tokens */
-                for (i = 0; i < SIZE(paranoia); ++i) {
-                    if (match_optname(op, paranoia[i].argname,
-                                      paranoia[i].argMinLen, FALSE)
-                        || (paranoia[i].synonym
-                            && match_optname(op, paranoia[i].synonym,
-                                             paranoia[i].synMinLen, FALSE))) {
-                        if (paranoia[i].flagmask)
-                            flags.paranoia_bits |= paranoia[i].flagmask;
-                        else /* 0 == "none", so clear all */
-                            flags.paranoia_bits = 0;
-                        break;
-                    }
-                }
-                if (i == SIZE(paranoia)) {
-                    /* didn't match anything, so arg is bad;
-                       any flags already set will stay set */
-                    config_error_add("Unknown %s parameter '%s'",
-                                     fullname, op);
-                    return FALSE;
-                }
-                /* move on to next token */
-                if (pp)
-                    op = pp + 1;
-                else
-                    break; /* no next token */
-            } /* for(;;) */
-        } else
-            return FALSE;
-        return retval;
-    }
+    if (match_optname(opts, fullname, 8, TRUE))
+        return parseoptions_paranoid(opts, negated, retval);
 
     /* accept deprecated boolean; superseded by paranoid_confirm:pray */
     fullname = "prayconfirm";
@@ -3012,120 +3176,13 @@ boolean tinitial, tfrom_file;
 
     /* maximum burden picked up before prompt (Warren Cheung) */
     fullname = "pickup_burden";
-    if (match_optname(opts, fullname, 8, TRUE)) {
-        if (duplicate)
-            complain_about_duplicate(opts, 1);
-        if (negated) {
-            bad_negation(fullname, FALSE);
-            return FALSE;
-        } else if ((op = string_for_env_opt(fullname, opts, FALSE))
-                                            != empty_optstr) {
-            switch (lowc(*op)) {
-            case 'u': /* Unencumbered */
-                flags.pickup_burden = UNENCUMBERED;
-                break;
-            case 'b': /* Burdened (slight encumbrance) */
-                flags.pickup_burden = SLT_ENCUMBER;
-                break;
-            case 's': /* streSsed (moderate encumbrance) */
-                flags.pickup_burden = MOD_ENCUMBER;
-                break;
-            case 'n': /* straiNed (heavy encumbrance) */
-                flags.pickup_burden = HVY_ENCUMBER;
-                break;
-            case 'o': /* OverTaxed (extreme encumbrance) */
-            case 't':
-                flags.pickup_burden = EXT_ENCUMBER;
-                break;
-            case 'l': /* overLoaded */
-                flags.pickup_burden = OVERLOADED;
-                break;
-            default:
-                config_error_add("Unknown %s parameter '%s'", fullname, op);
-                return FALSE;
-            }
-        } else
-            return FALSE;
-        return retval;
-    }
+    if (match_optname(opts, fullname, 8, TRUE))
+        return parseoptions_pickup_burden(opts, negated, duplicate, retval);
 
     /* types of objects to pick up automatically */
     fullname = "pickup_types";
-    if (match_optname(opts, fullname, 8, TRUE)) {
-        char ocl[MAXOCLASSES + 1], tbuf[MAXOCLASSES + 1],
-             qbuf[QBUFSZ], abuf[BUFSZ];
-        int oc_sym;
-        boolean badopt = FALSE, compat = (strlen(opts) <= 6), use_menu;
-
-        if (duplicate)
-            complain_about_duplicate(opts, 1);
-        oc_to_str(flags.pickup_types, tbuf);
-        flags.pickup_types[0] = '\0'; /* all */
-        op = string_for_opt(opts, (compat || !initial));
-        if (op == empty_optstr) {
-            if (compat || negated || initial) {
-                /* for backwards compatibility, "pickup" without a
-                   value is a synonym for autopickup of all types
-                   (and during initialization, we can't prompt yet) */
-                flags.pickup = !negated;
-                return retval;
-            }
-            oc_to_str(flags.inv_order, ocl);
-            use_menu = TRUE;
-            if (flags.menu_style == MENU_TRADITIONAL
-                || flags.menu_style == MENU_COMBINATION) {
-                boolean wasspace;
-
-                use_menu = FALSE;
-                Sprintf(qbuf, "New %s: [%s am] (%s)", fullname, ocl,
-                        *tbuf ? tbuf : "all");
-                abuf[0] = '\0';
-                getlin(qbuf, abuf);
-                wasspace = (abuf[0] == ' '); /* before mungspaces */
-                op = mungspaces(abuf);
-                if (wasspace && !abuf[0])
-                    ; /* one or more spaces will remove old value */
-                else if (!abuf[0] || abuf[0] == '\033')
-                    op = tbuf; /* restore */
-                else if (abuf[0] == 'm')
-                    use_menu = TRUE;
-                /* note: abuf[0]=='a' is already handled via clearing the
-                   the old value (above) as a default action */
-            }
-            if (use_menu) {
-                if (wizard && !index(ocl, VENOM_SYM))
-                    strkitten(ocl, VENOM_SYM);
-                (void) choose_classes_menu("Autopickup what?", 1, TRUE, ocl,
-                                           tbuf);
-                op = tbuf;
-            }
-        }
-        if (negated) {
-            bad_negation(fullname, TRUE);
-            return FALSE;
-        }
-        while (*op == ' ')
-            op++;
-        if (*op != 'a' && *op != 'A') {
-            num = 0;
-            while (*op) {
-                oc_sym = def_char_to_objclass(*op);
-                /* make sure all are valid obj symbols occurring once */
-                if (oc_sym != MAXOCLASSES
-                    && !index(flags.pickup_types, oc_sym)) {
-                    flags.pickup_types[num] = (char) oc_sym;
-                    flags.pickup_types[++num] = '\0';
-                } else
-                    badopt = TRUE;
-                op++;
-            }
-            if (badopt) {
-                config_error_add("Unknown %s parameter '%s'", fullname, op);
-                return FALSE;
-            }
-        }
-        return retval;
-    }
+    if (match_optname(opts, fullname, 8, TRUE))
+        return parseoptions_pickup_types(opts, negated, duplicate, retval);
 
     return parseoptions_rest(opts, negated, retval, duplicate);
 }
@@ -4774,6 +4831,7 @@ struct symsetentry *symset_list = 0; /* files.c will populate this with
                                       * list of available sets */
 
 STATIC_DCL boolean FDECL(special_handling_mid, (const char *, BOOLEAN_P, BOOLEAN_P));
+STATIC_DCL boolean FDECL(special_handling_symset, (const char *));
 
 STATIC_OVL boolean
 special_handling(optname, setinitial, setfromfile)
@@ -5123,6 +5181,185 @@ boolean setinitial, setfromfile;
     return TRUE;
 }
 
+/* special_handling() continued: the symset and roguesymset options
+   (split out of special_handling_mid to fit a code slot). */
+STATIC_OVL boolean
+special_handling_symset(optname)
+const char *optname;
+{
+    winid tmpwin;
+    anything any;
+    int n;
+    char buf[BUFSZ];
+    menu_item *symset_pick = (menu_item *) 0;
+    boolean rogueflag = (*optname == 'r'),
+            ready_to_switch = FALSE,
+            nothing_to_do = FALSE;
+    char *symset_name, fmtstr[20];
+    struct symsetentry *sl;
+    int res, which_set, setcount = 0, chosen = -2, defindx = 0;
+
+    which_set = rogueflag ? ROGUESET : PRIMARY;
+    symset_list = (struct symsetentry *) 0;
+    /* clear symset[].name as a flag to read_sym_file() to build list */
+    symset_name = symset[which_set].name;
+    symset[which_set].name = (char *) 0;
+
+    res = read_sym_file(which_set);
+    /* put symset name back */
+    symset[which_set].name = symset_name;
+
+    if (res && symset_list) {
+        int thissize,
+            biggest = (int) (sizeof "Default Symbols" - sizeof ""),
+            big_desc = 0;
+
+        for (sl = symset_list; sl; sl = sl->next) {
+            /* check restrictions */
+            if (rogueflag ? sl->primary : sl->rogue)
+                continue;
+#ifndef MAC_GRAPHICS_ENV
+            if (sl->handling == H_MAC)
+                continue;
+#endif
+
+            setcount++;
+            /* find biggest name */
+            thissize = sl->name ? (int) strlen(sl->name) : 0;
+            if (thissize > biggest)
+                biggest = thissize;
+            thissize = sl->desc ? (int) strlen(sl->desc) : 0;
+            if (thissize > big_desc)
+                big_desc = thissize;
+        }
+        if (!setcount) {
+            pline("There are no appropriate %s symbol sets available.",
+                  rogueflag ? "rogue level" : "primary");
+            return TRUE;
+        }
+
+        Sprintf(fmtstr, "%%-%ds %%s", biggest + 2);
+        tmpwin = create_nhwindow(NHW_MENU);
+        start_menu(tmpwin);
+        any = zeroany;
+        any.a_int = 1; /* -1 + 2 [see 'if (sl->name) {' below]*/
+        if (!symset_name)
+            defindx = any.a_int;
+        add_menu(tmpwin, NO_GLYPH, &any, 0, 0, ATR_NONE,
+                 "Default Symbols",
+                 (any.a_int == defindx) ? MENU_SELECTED
+                                        : MENU_UNSELECTED);
+
+        for (sl = symset_list; sl; sl = sl->next) {
+            /* check restrictions */
+            if (rogueflag ? sl->primary : sl->rogue)
+                continue;
+#ifndef MAC_GRAPHICS_ENV
+            if (sl->handling == H_MAC)
+                continue;
+#endif
+            if (sl->name) {
+                /* +2: sl->idx runs from 0 to N-1 for N symsets;
+                   +1 because Defaults are implicitly in slot [0];
+                   +1 again so that valid data is never 0 */
+                any.a_int = sl->idx + 2;
+                if (symset_name && !strcmpi(sl->name, symset_name))
+                    defindx = any.a_int;
+                Sprintf(buf, fmtstr, sl->name, sl->desc ? sl->desc : "");
+                add_menu(tmpwin, NO_GLYPH, &any, 0, 0, ATR_NONE, buf,
+                         (any.a_int == defindx) ? MENU_SELECTED
+                                                : MENU_UNSELECTED);
+            }
+        }
+        Sprintf(buf, "Select %ssymbol set:",
+                rogueflag ? "rogue level " : "");
+        end_menu(tmpwin, buf);
+        n = select_menu(tmpwin, PICK_ONE, &symset_pick);
+        if (n > 0) {
+            chosen = symset_pick[0].item.a_int;
+            /* if picking non-preselected entry yields 2, make sure
+               that we're going with the non-preselected one */
+            if (n == 2 && chosen == defindx)
+                chosen = symset_pick[1].item.a_int;
+            chosen -= 2; /* convert menu index to symset index;
+                          * "Default symbols" have index -1 */
+            free((genericptr_t) symset_pick);
+        } else if (n == 0 && defindx > 0) {
+            chosen = defindx - 2;
+        }
+        destroy_nhwindow(tmpwin);
+
+        if (chosen > -1) {
+            /* chose an actual symset name from file */
+            for (sl = symset_list; sl; sl = sl->next)
+                if (sl->idx == chosen)
+                    break;
+            if (sl) {
+                /* free the now stale attributes */
+                clear_symsetentry(which_set, TRUE);
+
+                /* transfer only the name of the symbol set */
+                symset[which_set].name = dupstr(sl->name);
+                ready_to_switch = TRUE;
+            }
+        } else if (chosen == -1) {
+            /* explicit selection of defaults */
+            /* free the now stale symset attributes */
+            clear_symsetentry(which_set, TRUE);
+        } else
+            nothing_to_do = TRUE;
+    } else if (!res) {
+        /* The symbols file could not be accessed */
+        pline("Unable to access \"%s\" file.", SYMBOLS);
+        return TRUE;
+    } else if (!symset_list) {
+        /* The symbols file was empty */
+        pline("There were no symbol sets found in \"%s\".", SYMBOLS);
+        return TRUE;
+    }
+
+    /* clean up */
+    while ((sl = symset_list) != 0) {
+        symset_list = sl->next;
+        if (sl->name)
+            free((genericptr_t) sl->name), sl->name = (char *) 0;
+        if (sl->desc)
+            free((genericptr_t) sl->desc), sl->desc = (char *) 0;
+        free((genericptr_t) sl);
+    }
+
+    if (nothing_to_do)
+        return TRUE;
+
+    /* Set default symbols and clear the handling value */
+    if (rogueflag)
+        init_rogue_symbols();
+    else
+        init_primary_symbols();
+
+    if (symset[which_set].name) {
+        /* non-default symbols */
+        if (read_sym_file(which_set)) {
+            ready_to_switch = TRUE;
+        } else {
+            clear_symsetentry(which_set, TRUE);
+            return TRUE;
+        }
+    }
+
+    if (ready_to_switch)
+        switch_symbols(TRUE);
+
+    if (Is_rogue_level(&u.uz)) {
+        if (rogueflag)
+            assign_graphics(ROGUESET);
+    } else if (!rogueflag)
+        assign_graphics(PRIMARY);
+    preference_update("symset");
+    need_redraw = TRUE;
+    return TRUE;
+}
+
 /* special_handling() continued: the options from align_message through
    symset (the split keeps each function under a slot). */
 STATIC_OVL boolean
@@ -5445,172 +5682,7 @@ boolean setinitial, setfromfile;
         }
     } else if (!strcmp("symset", optname)
                || !strcmp("roguesymset", optname)) {
-        menu_item *symset_pick = (menu_item *) 0;
-        boolean rogueflag = (*optname == 'r'),
-                ready_to_switch = FALSE,
-                nothing_to_do = FALSE;
-        char *symset_name, fmtstr[20];
-        struct symsetentry *sl;
-        int res, which_set, setcount = 0, chosen = -2, defindx = 0;
-
-        which_set = rogueflag ? ROGUESET : PRIMARY;
-        symset_list = (struct symsetentry *) 0;
-        /* clear symset[].name as a flag to read_sym_file() to build list */
-        symset_name = symset[which_set].name;
-        symset[which_set].name = (char *) 0;
-
-        res = read_sym_file(which_set);
-        /* put symset name back */
-        symset[which_set].name = symset_name;
-
-        if (res && symset_list) {
-            int thissize,
-                biggest = (int) (sizeof "Default Symbols" - sizeof ""),
-                big_desc = 0;
-
-            for (sl = symset_list; sl; sl = sl->next) {
-                /* check restrictions */
-                if (rogueflag ? sl->primary : sl->rogue)
-                    continue;
-#ifndef MAC_GRAPHICS_ENV
-                if (sl->handling == H_MAC)
-                    continue;
-#endif
-
-                setcount++;
-                /* find biggest name */
-                thissize = sl->name ? (int) strlen(sl->name) : 0;
-                if (thissize > biggest)
-                    biggest = thissize;
-                thissize = sl->desc ? (int) strlen(sl->desc) : 0;
-                if (thissize > big_desc)
-                    big_desc = thissize;
-            }
-            if (!setcount) {
-                pline("There are no appropriate %s symbol sets available.",
-                      rogueflag ? "rogue level" : "primary");
-                return TRUE;
-            }
-
-            Sprintf(fmtstr, "%%-%ds %%s", biggest + 2);
-            tmpwin = create_nhwindow(NHW_MENU);
-            start_menu(tmpwin);
-            any = zeroany;
-            any.a_int = 1; /* -1 + 2 [see 'if (sl->name) {' below]*/
-            if (!symset_name)
-                defindx = any.a_int;
-            add_menu(tmpwin, NO_GLYPH, &any, 0, 0, ATR_NONE,
-                     "Default Symbols",
-                     (any.a_int == defindx) ? MENU_SELECTED
-                                            : MENU_UNSELECTED);
-
-            for (sl = symset_list; sl; sl = sl->next) {
-                /* check restrictions */
-                if (rogueflag ? sl->primary : sl->rogue)
-                    continue;
-#ifndef MAC_GRAPHICS_ENV
-                if (sl->handling == H_MAC)
-                    continue;
-#endif
-                if (sl->name) {
-                    /* +2: sl->idx runs from 0 to N-1 for N symsets;
-                       +1 because Defaults are implicitly in slot [0];
-                       +1 again so that valid data is never 0 */
-                    any.a_int = sl->idx + 2;
-                    if (symset_name && !strcmpi(sl->name, symset_name))
-                        defindx = any.a_int;
-                    Sprintf(buf, fmtstr, sl->name, sl->desc ? sl->desc : "");
-                    add_menu(tmpwin, NO_GLYPH, &any, 0, 0, ATR_NONE, buf,
-                             (any.a_int == defindx) ? MENU_SELECTED
-                                                    : MENU_UNSELECTED);
-                }
-            }
-            Sprintf(buf, "Select %ssymbol set:",
-                    rogueflag ? "rogue level " : "");
-            end_menu(tmpwin, buf);
-            n = select_menu(tmpwin, PICK_ONE, &symset_pick);
-            if (n > 0) {
-                chosen = symset_pick[0].item.a_int;
-                /* if picking non-preselected entry yields 2, make sure
-                   that we're going with the non-preselected one */
-                if (n == 2 && chosen == defindx)
-                    chosen = symset_pick[1].item.a_int;
-                chosen -= 2; /* convert menu index to symset index;
-                              * "Default symbols" have index -1 */
-                free((genericptr_t) symset_pick);
-            } else if (n == 0 && defindx > 0) {
-                chosen = defindx - 2;
-            }
-            destroy_nhwindow(tmpwin);
-
-            if (chosen > -1) {
-                /* chose an actual symset name from file */
-                for (sl = symset_list; sl; sl = sl->next)
-                    if (sl->idx == chosen)
-                        break;
-                if (sl) {
-                    /* free the now stale attributes */
-                    clear_symsetentry(which_set, TRUE);
-
-                    /* transfer only the name of the symbol set */
-                    symset[which_set].name = dupstr(sl->name);
-                    ready_to_switch = TRUE;
-                }
-            } else if (chosen == -1) {
-                /* explicit selection of defaults */
-                /* free the now stale symset attributes */
-                clear_symsetentry(which_set, TRUE);
-            } else
-                nothing_to_do = TRUE;
-        } else if (!res) {
-            /* The symbols file could not be accessed */
-            pline("Unable to access \"%s\" file.", SYMBOLS);
-            return TRUE;
-        } else if (!symset_list) {
-            /* The symbols file was empty */
-            pline("There were no symbol sets found in \"%s\".", SYMBOLS);
-            return TRUE;
-        }
-
-        /* clean up */
-        while ((sl = symset_list) != 0) {
-            symset_list = sl->next;
-            if (sl->name)
-                free((genericptr_t) sl->name), sl->name = (char *) 0;
-            if (sl->desc)
-                free((genericptr_t) sl->desc), sl->desc = (char *) 0;
-            free((genericptr_t) sl);
-        }
-
-        if (nothing_to_do)
-            return TRUE;
-
-        /* Set default symbols and clear the handling value */
-        if (rogueflag)
-            init_rogue_symbols();
-        else
-            init_primary_symbols();
-
-        if (symset[which_set].name) {
-            /* non-default symbols */
-            if (read_sym_file(which_set)) {
-                ready_to_switch = TRUE;
-            } else {
-                clear_symsetentry(which_set, TRUE);
-                return TRUE;
-            }
-        }
-
-        if (ready_to_switch)
-            switch_symbols(TRUE);
-
-        if (Is_rogue_level(&u.uz)) {
-            if (rogueflag)
-                assign_graphics(ROGUESET);
-        } else if (!rogueflag)
-            assign_graphics(PRIMARY);
-        preference_update("symset");
-        need_redraw = TRUE;
+        return special_handling_symset(optname);
 #ifdef WIN32
     } else if (!strcmp("altkeyhandler", optname)
                || !strcmp("altkeyhandling", optname)) {

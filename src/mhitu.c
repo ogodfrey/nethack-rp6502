@@ -21,6 +21,7 @@ STATIC_DCL void FDECL(missmu, (struct monst *, BOOLEAN_P, struct attack *));
 STATIC_DCL void FDECL(mswings, (struct monst *, struct obj *));
 STATIC_DCL void FDECL(wildmiss, (struct monst *, struct attack *));
 STATIC_DCL void FDECL(hitmsg, (struct monst *, struct attack *));
+STATIC_DCL void FDECL(mattacku_unhide, (struct monst *, BOOLEAN_P));
 
 /* See comment in mhitm.c.  If we use this a lot it probably should be */
 /* changed to a parameter to mhitu. */
@@ -355,6 +356,118 @@ struct attack *alt_attk_buf;
     return attk;
 }
 
+/* hero was concealed (hiding); mtmp has found hero and is attacking */
+STATIC_OVL void
+mattacku_unhide(mtmp, youseeit)
+struct monst *mtmp;
+boolean youseeit;
+{
+    if (!canspotmon(mtmp))
+        map_invisible(mtmp->mx, mtmp->my);
+    u.uundetected = 0;
+    if (is_hider(youmonst.data) && u.umonnum != PM_TRAPPER) {
+        /* ceiling hider */
+        coord cc; /* maybe we need a unexto() function? */
+        struct obj *obj;
+
+        You("fall from the %s!", ceiling(u.ux, u.uy));
+        /* take monster off map now so that its location
+           is eligible for placing hero; we assume that a
+           removed monster remembers its old spot <mx,my> */
+        remove_monster(mtmp->mx, mtmp->my);
+        if (!enexto(&cc, u.ux, u.uy, youmonst.data)
+            /* a fish won't voluntarily swap positions
+               when it's in water and hero is over land */
+            || (pm_get(mtmp->data)->mlet == S_EEL
+                && is_pool(mtmp->mx, mtmp->my)
+                && !is_pool(u.ux, u.uy))) {
+            /* couldn't find any spot for hero; this used to
+               kill off attacker, but now we just give a "miss"
+               message and keep both mtmp and hero at their
+               original positions; hero has become unconcealed
+               so mtmp's next move will be a regular attack */
+            place_monster(mtmp, mtmp->mx, mtmp->my); /* put back */
+            newsym(u.ux, u.uy); /* u.uundetected was toggled */
+            pline("%s draws back as you drop!", Monnam(mtmp));
+            return;
+        }
+
+        /* put mtmp at hero's spot and move hero to <cc.x,.y> */
+        newsym(mtmp->mx, mtmp->my); /* finish removal */
+        place_monster(mtmp, u.ux, u.uy);
+        if (mtmp->wormno) {
+            worm_move(mtmp);
+            /* tail hasn't grown, so if it now occupies <cc.x,.y>
+               then one of its original spots must be free */
+            if (m_at(cc.x, cc.y))
+                (void) enexto(&cc, u.ux, u.uy, youmonst.data);
+        }
+        teleds(cc.x, cc.y, TRUE); /* move hero */
+        set_apparxy(mtmp);
+        newsym(u.ux, u.uy);
+
+        if (pm_get(youmonst.data)->mlet != S_PIERCER)
+            return; /* lurkers don't attack */
+
+        obj = which_armor(mtmp, WORN_HELMET);
+        if (obj && is_metallic(obj)) {
+            Your("blow glances off %s %s.", s_suffix(mon_nam(mtmp)),
+                 helm_simple_name(obj));
+        } else {
+            if (3 + find_mac(mtmp) <= rnd(20)) {
+                pline("%s is hit by a falling piercer (you)!",
+                      Monnam(mtmp));
+                if ((mtmp->mhp -= d(3, 6)) < 1)
+                    killed(mtmp);
+            } else
+                pline("%s is almost hit by a falling piercer (you)!",
+                      Monnam(mtmp));
+        }
+
+    } else {
+        /* surface hider */
+        if (!youseeit) {
+            pline("It tries to move where you are hiding.");
+        } else {
+            /* Ugly kludge for eggs.  The message is phrased so as
+             * to be directed at the monster, not the player,
+             * which makes "laid by you" wrong.  For the
+             * parallelism to work, we can't rephrase it, so we
+             * zap the "laid by you" momentarily instead.
+             */
+            struct obj *obj = level.objects[u.ux][u.uy];
+
+            if (obj || u.umonnum == PM_TRAPPER
+                || (pm_get(youmonst.data)->mlet == S_EEL
+                    && is_pool(u.ux, u.uy))) {
+                int save_spe = 0; /* suppress warning */
+
+                if (obj) {
+                    save_spe = obj->spe;
+                    if (obj->otyp == EGG)
+                        obj->spe = 0;
+                }
+                /* note that m_monnam() overrides hallucination, which is
+                   what we want when message is from mtmp's perspective */
+                if (pm_get(youmonst.data)->mlet == S_EEL
+                    || u.umonnum == PM_TRAPPER)
+                    pline(
+                         "Wait, %s!  There's a hidden %s named %s there!",
+                          m_monnam(mtmp), pm_name(youmonst.data), plname);
+                else
+                    pline(
+                      "Wait, %s!  There's a %s named %s hiding under %s!",
+                          m_monnam(mtmp), pm_name(youmonst.data), plname,
+                          doname(level.objects[u.ux][u.uy]));
+                if (obj)
+                    obj->spe = save_spe;
+            } else
+                impossible("hiding under nothing?");
+        }
+        newsym(u.ux, u.uy);
+    }
+}
+
 /*
  * mattacku: monster attacks you
  *      returns 1 if monster dies (e.g. "yellow light"), 0 otherwise
@@ -421,110 +534,7 @@ register struct monst *mtmp;
     }
 
     if (u.uundetected && !range2 && foundyou && !u.uswallow) {
-        if (!canspotmon(mtmp))
-            map_invisible(mtmp->mx, mtmp->my);
-        u.uundetected = 0;
-        if (is_hider(youmonst.data) && u.umonnum != PM_TRAPPER) {
-            /* ceiling hider */
-            coord cc; /* maybe we need a unexto() function? */
-            struct obj *obj;
-
-            You("fall from the %s!", ceiling(u.ux, u.uy));
-            /* take monster off map now so that its location
-               is eligible for placing hero; we assume that a
-               removed monster remembers its old spot <mx,my> */
-            remove_monster(mtmp->mx, mtmp->my);
-            if (!enexto(&cc, u.ux, u.uy, youmonst.data)
-                /* a fish won't voluntarily swap positions
-                   when it's in water and hero is over land */
-                || (pm_get(mtmp->data)->mlet == S_EEL
-                    && is_pool(mtmp->mx, mtmp->my)
-                    && !is_pool(u.ux, u.uy))) {
-                /* couldn't find any spot for hero; this used to
-                   kill off attacker, but now we just give a "miss"
-                   message and keep both mtmp and hero at their
-                   original positions; hero has become unconcealed
-                   so mtmp's next move will be a regular attack */
-                place_monster(mtmp, mtmp->mx, mtmp->my); /* put back */
-                newsym(u.ux, u.uy); /* u.uundetected was toggled */
-                pline("%s draws back as you drop!", Monnam(mtmp));
-                return 0;
-            }
-
-            /* put mtmp at hero's spot and move hero to <cc.x,.y> */
-            newsym(mtmp->mx, mtmp->my); /* finish removal */
-            place_monster(mtmp, u.ux, u.uy);
-            if (mtmp->wormno) {
-                worm_move(mtmp);
-                /* tail hasn't grown, so if it now occupies <cc.x,.y>
-                   then one of its original spots must be free */
-                if (m_at(cc.x, cc.y))
-                    (void) enexto(&cc, u.ux, u.uy, youmonst.data);
-            }
-            teleds(cc.x, cc.y, TRUE); /* move hero */
-            set_apparxy(mtmp);
-            newsym(u.ux, u.uy);
-
-            if (pm_get(youmonst.data)->mlet != S_PIERCER)
-                return 0; /* lurkers don't attack */
-
-            obj = which_armor(mtmp, WORN_HELMET);
-            if (obj && is_metallic(obj)) {
-                Your("blow glances off %s %s.", s_suffix(mon_nam(mtmp)),
-                     helm_simple_name(obj));
-            } else {
-                if (3 + find_mac(mtmp) <= rnd(20)) {
-                    pline("%s is hit by a falling piercer (you)!",
-                          Monnam(mtmp));
-                    if ((mtmp->mhp -= d(3, 6)) < 1)
-                        killed(mtmp);
-                } else
-                    pline("%s is almost hit by a falling piercer (you)!",
-                          Monnam(mtmp));
-            }
-
-        } else {
-            /* surface hider */
-            if (!youseeit) {
-                pline("It tries to move where you are hiding.");
-            } else {
-                /* Ugly kludge for eggs.  The message is phrased so as
-                 * to be directed at the monster, not the player,
-                 * which makes "laid by you" wrong.  For the
-                 * parallelism to work, we can't rephrase it, so we
-                 * zap the "laid by you" momentarily instead.
-                 */
-                struct obj *obj = level.objects[u.ux][u.uy];
-
-                if (obj || u.umonnum == PM_TRAPPER
-                    || (pm_get(youmonst.data)->mlet == S_EEL
-                        && is_pool(u.ux, u.uy))) {
-                    int save_spe = 0; /* suppress warning */
-
-                    if (obj) {
-                        save_spe = obj->spe;
-                        if (obj->otyp == EGG)
-                            obj->spe = 0;
-                    }
-                    /* note that m_monnam() overrides hallucination, which is
-                       what we want when message is from mtmp's perspective */
-                    if (pm_get(youmonst.data)->mlet == S_EEL
-                        || u.umonnum == PM_TRAPPER)
-                        pline(
-                             "Wait, %s!  There's a hidden %s named %s there!",
-                              m_monnam(mtmp), pm_name(youmonst.data), plname);
-                    else
-                        pline(
-                          "Wait, %s!  There's a %s named %s hiding under %s!",
-                              m_monnam(mtmp), pm_name(youmonst.data), plname,
-                              doname(level.objects[u.ux][u.uy]));
-                    if (obj)
-                        obj->spe = save_spe;
-                } else
-                    impossible("hiding under nothing?");
-            }
-            newsym(u.ux, u.uy);
-        }
+        mattacku_unhide(mtmp, youseeit);
         return 0;
     }
 

@@ -20,6 +20,10 @@ STATIC_DCL boolean FDECL(can_reach_location, (struct monst *, XCHAR_P,
                                               XCHAR_P, XCHAR_P, XCHAR_P));
 STATIC_DCL boolean FDECL(could_reach_item, (struct monst *, XCHAR_P, XCHAR_P));
 STATIC_DCL void FDECL(quickmimic, (struct monst *));
+STATIC_DCL int FDECL(dog_ranged_attack, (struct monst *));
+STATIC_DCL int FDECL(dog_attack_mon, (struct monst *, struct monst *, int));
+STATIC_DCL void FDECL(dog_leash_kludge, (struct monst *, int, int, XCHAR_P,
+                                         XCHAR_P));
 
 /* pick a carried item for pet to drop */
 struct obj *
@@ -847,6 +851,140 @@ struct monst *mtmp;   /* Pet */
     return best_targ;
 }
 
+/* Pet hasn't attacked anything but is considering moving -
+ * now's the time for ranged attacks. Note that the pet can move
+ * after it performs its ranged attack. Should this be changed?
+ */
+STATIC_OVL int
+dog_ranged_attack(mtmp)
+struct monst *mtmp;
+{
+    struct monst *mtarg;
+    int hungry = 0;
+
+    /* How hungry is the pet? */
+    if (!mtmp->isminion) {
+        struct edog *dog = EDOG(mtmp);
+
+        hungry = (monstermoves > (dog->hungrytime + 300));
+    }
+
+    /* Identify the best target in a straight line from the pet;
+     * if there is such a target, we'll let the pet attempt an
+     * attack.
+     */
+    mtarg = best_target(mtmp);
+
+    /* Hungry pets are unlikely to use breath/spit attacks */
+    if (mtarg && (!hungry || !rn2(5))) {
+        int mstatus;
+
+        if (mtarg == &youmonst) {
+            if (mattacku(mtmp))
+                return 2;
+        } else {
+            mstatus = mattackm(mtmp, mtarg);
+
+            /* Shouldn't happen, really */
+            if (mstatus & MM_AGR_DIED)
+                return 2;
+
+            /* Allow the targeted nasty to strike back - if
+             * the targeted beast doesn't have a ranged attack,
+             * nothing will happen.
+             */
+            if ((mstatus & MM_HIT) && !(mstatus & MM_DEF_DIED)
+                && rn2(4) && mtarg != &youmonst) {
+
+                /* Can monster see? If it can, it can retaliate
+                 * even if the pet is invisible, since it'll see
+                 * the direction from which the ranged attack came;
+                 * if it's blind or unseeing, it can't retaliate
+                 */
+                if (mtarg->mcansee && haseyes(mtarg->data)) {
+                    mstatus = mattackm(mtarg, mtmp);
+                    if (mstatus & MM_DEF_DIED)
+                        return 2;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* pet attacks a monster it has decided to fight in melee */
+STATIC_OVL int
+dog_attack_mon(mtmp, mtmp2, after)
+struct monst *mtmp, *mtmp2;
+int after;
+{
+    int mstatus;
+
+    if (after)
+        return 0; /* hit only once each move */
+
+    notonhead = 0;
+    mstatus = mattackm(mtmp, mtmp2);
+
+    /* aggressor (pet) died */
+    if (mstatus & MM_AGR_DIED)
+        return 2;
+
+    if ((mstatus & MM_HIT) && !(mstatus & MM_DEF_DIED) && rn2(4)
+        && mtmp2->mlstmv != monstermoves
+        && !onscary(mtmp->mx, mtmp->my, mtmp2)
+        /* monnear check needed: long worms hit on tail */
+        && monnear(mtmp2, mtmp->mx, mtmp->my)) {
+        mstatus = mattackm(mtmp2, mtmp); /* return attack */
+        if (mstatus & MM_DEF_DIED)
+            return 2;
+    }
+    return 0;
+}
+
+/* pet drags its leash-holder's position back near the hero after eating
+ * or being stuck in a trap; it may pick any nearby good position */
+STATIC_OVL void
+dog_leash_kludge(mtmp, omx, omy, nix, niy)
+struct monst *mtmp;
+int omx, omy;
+xchar nix, niy;
+{
+    coord cc;
+    int nx, ny, i, j;
+
+    /* an incredible kludge, but the only way to keep pooch near
+     * after it spends time eating or in a trap, etc.
+     */
+    nx = sgn(omx - u.ux);
+    ny = sgn(omy - u.uy);
+    cc.x = u.ux + nx;
+    cc.y = u.uy + ny;
+    if (goodpos(cc.x, cc.y, mtmp, 0))
+        goto dognext;
+
+    i = xytod(nx, ny);
+    for (j = (i + 7) % 8; j < (i + 1) % 8; j++) {
+        dtoxy(&cc, j);
+        if (goodpos(cc.x, cc.y, mtmp, 0))
+            goto dognext;
+    }
+    for (j = (i + 6) % 8; j < (i + 2) % 8; j++) {
+        dtoxy(&cc, j);
+        if (goodpos(cc.x, cc.y, mtmp, 0))
+            goto dognext;
+    }
+    cc.x = mtmp->mx;
+    cc.y = mtmp->my;
+ dognext:
+    if (!m_in_out_region(mtmp, nix, niy))
+        return;
+    remove_monster(mtmp->mx, mtmp->my);
+    place_monster(mtmp, cc.x, cc.y);
+    newsym(cc.x, cc.y);
+    set_apparxy(mtmp);
+}
+
 /* return 0 (no move), 1 (move) or 2 (dead) */
 int
 dog_move(mtmp, after)
@@ -984,7 +1122,6 @@ int after; /* this is extra fast monster movement */
             continue;
 
         if ((info[i] & ALLOW_M) && MON_AT(nx, ny)) {
-            int mstatus;
             register struct monst *mtmp2 = m_at(nx, ny);
 
             if ((int) mtmp2->m_lev >= (int) mtmp->m_lev + 2
@@ -1000,26 +1137,7 @@ int after; /* this is extra fast monster movement */
                 || (touch_petrifies(mtmp2->data) && !resists_ston(mtmp)))
                 continue;
 
-            if (after)
-                return 0; /* hit only once each move */
-
-            notonhead = 0;
-            mstatus = mattackm(mtmp, mtmp2);
-
-            /* aggressor (pet) died */
-            if (mstatus & MM_AGR_DIED)
-                return 2;
-
-            if ((mstatus & MM_HIT) && !(mstatus & MM_DEF_DIED) && rn2(4)
-                && mtmp2->mlstmv != monstermoves
-                && !onscary(mtmp->mx, mtmp->my, mtmp2)
-                /* monnear check needed: long worms hit on tail */
-                && monnear(mtmp2, mtmp->mx, mtmp->my)) {
-                mstatus = mattackm(mtmp2, mtmp); /* return attack */
-                if (mstatus & MM_DEF_DIED)
-                    return 2;
-            }
-            return 0;
+            return dog_attack_mon(mtmp, mtmp2, after);
         }
         if ((info[i] & ALLOW_MDISP) && MON_AT(nx, ny)
             && better_with_displacing && !undesirable_disp(mtmp, nx, ny)) {
@@ -1108,62 +1226,8 @@ int after; /* this is extra fast monster movement */
         ;
     }
 
-    /* Pet hasn't attacked anything but is considering moving -
-     * now's the time for ranged attacks. Note that the pet can move
-     * after it performs its ranged attack. Should this be changed?
-     */
-    {
-        struct monst *mtarg;
-        int hungry = 0;
-
-        /* How hungry is the pet? */
-        if (!mtmp->isminion) {
-            struct edog *dog = EDOG(mtmp);
-
-            hungry = (monstermoves > (dog->hungrytime + 300));
-        }
-
-        /* Identify the best target in a straight line from the pet;
-         * if there is such a target, we'll let the pet attempt an
-         * attack.
-         */
-        mtarg = best_target(mtmp);
-
-        /* Hungry pets are unlikely to use breath/spit attacks */
-        if (mtarg && (!hungry || !rn2(5))) {
-            int mstatus;
-
-            if (mtarg == &youmonst) {
-                if (mattacku(mtmp))
-                    return 2;
-            } else {
-                mstatus = mattackm(mtmp, mtarg);
-
-                /* Shouldn't happen, really */
-                if (mstatus & MM_AGR_DIED)
-                    return 2;
-
-                /* Allow the targeted nasty to strike back - if
-                 * the targeted beast doesn't have a ranged attack,
-                 * nothing will happen.
-                 */
-                if ((mstatus & MM_HIT) && !(mstatus & MM_DEF_DIED)
-                    && rn2(4) && mtarg != &youmonst) {
-
-                    /* Can monster see? If it can, it can retaliate
-                     * even if the pet is invisible, since it'll see
-                     * the direction from which the ranged attack came;
-                     * if it's blind or unseeing, it can't retaliate
-                     */
-                    if (mtarg->mcansee && haseyes(mtarg->data)) {
-                        mstatus = mattackm(mtarg, mtmp);
-                        if (mstatus & MM_DEF_DIED)
-                            return 2;
-                    }
-                }
-            }
-        }
-    }
+    if (dog_ranged_attack(mtmp) == 2)
+        return 2;
 
  newdogpos:
     if (nix != omx || niy != omy) {
@@ -1212,38 +1276,7 @@ int after; /* this is extra fast monster movement */
                 return 2;
         }
     } else if (mtmp->mleashed && distu(omx, omy) > 4) {
-        /* an incredible kludge, but the only way to keep pooch near
-         * after it spends time eating or in a trap, etc.
-         */
-        coord cc;
-
-        nx = sgn(omx - u.ux);
-        ny = sgn(omy - u.uy);
-        cc.x = u.ux + nx;
-        cc.y = u.uy + ny;
-        if (goodpos(cc.x, cc.y, mtmp, 0))
-            goto dognext;
-
-        i = xytod(nx, ny);
-        for (j = (i + 7) % 8; j < (i + 1) % 8; j++) {
-            dtoxy(&cc, j);
-            if (goodpos(cc.x, cc.y, mtmp, 0))
-                goto dognext;
-        }
-        for (j = (i + 6) % 8; j < (i + 2) % 8; j++) {
-            dtoxy(&cc, j);
-            if (goodpos(cc.x, cc.y, mtmp, 0))
-                goto dognext;
-        }
-        cc.x = mtmp->mx;
-        cc.y = mtmp->my;
- dognext:
-        if (!m_in_out_region(mtmp, nix, niy))
-            return 1;
-        remove_monster(mtmp->mx, mtmp->my);
-        place_monster(mtmp, cc.x, cc.y);
-        newsym(cc.x, cc.y);
-        set_apparxy(mtmp);
+        dog_leash_kludge(mtmp, omx, omy, nix, niy);
     }
     return 1;
 }

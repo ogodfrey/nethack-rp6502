@@ -25,6 +25,12 @@ STATIC_DCL int FDECL(explmm, (struct monst *, struct monst *,
                               struct attack *));
 STATIC_DCL int FDECL(mdamagem, (struct monst *, struct monst *,
                                 struct attack *));
+STATIC_DCL int FDECL(mdm_damage_types, (struct monst *, struct monst *,
+                                        struct attack *, struct permonst *,
+                                        struct permonst *, boolean, int *));
+STATIC_DCL int FDECL(mdm_status_effects, (struct monst *, struct monst *,
+                                          struct attack *, struct permonst *,
+                                          struct permonst *, boolean, int *));
 STATIC_DCL void FDECL(mswingsm, (struct monst *, struct monst *,
                                  struct obj *));
 STATIC_DCL void FDECL(noises, (struct monst *, struct attack *));
@@ -863,7 +869,7 @@ register struct attack *mattk;
     struct obj *obj;
     char buf[BUFSZ];
     struct permonst *pa = magr->data, *pd = mdef->data;
-    int armpro, num,
+    int armpro, num, ret,
         tmp = d((int) mattk->damn, (int) mattk->damd),
         res = MM_MISS;
     boolean cancelled;
@@ -950,6 +956,228 @@ register struct attack *mattk;
             EDOG(magr)->hungrytime += nutrit;
         }
         break;
+    case AD_STUN:
+    case AD_LEGS:
+    case AD_WERE:
+    case AD_HEAL:
+    case AD_PHYS:
+    case AD_FIRE:
+    case AD_COLD:
+    case AD_ELEC:
+    case AD_ACID:
+    case AD_RUST:
+    case AD_CORR:
+    case AD_DCAY:
+    case AD_STON:
+        ret = mdm_damage_types(magr, mdef, mattk, pa, pd, cancelled, &tmp);
+        if (ret != -1)
+            return ret;
+        break;
+    case AD_TLPT:
+    case AD_SLEE:
+    case AD_PLYS:
+    case AD_SLOW:
+    case AD_CONF:
+    case AD_BLND:
+    case AD_HALU:
+    case AD_CURS:
+    case AD_SGLD:
+    case AD_DRLI:
+        ret = mdm_status_effects(magr, mdef, mattk, pa, pd, cancelled, &tmp);
+        if (ret != -1)
+            return ret;
+        break;
+    case AD_SSEX:
+    case AD_SITM: /* for now these are the same */
+    case AD_SEDU:
+        if (magr->mcan)
+            break;
+        /* find an object to steal, non-cursed if magr is tame */
+        for (obj = mdef->minvent; obj; obj = obj->nobj)
+            if (!magr->mtame || !obj->cursed)
+                break;
+
+        if (obj) {
+            char onambuf[BUFSZ], mdefnambuf[BUFSZ];
+
+            /* make a special x_monnam() call that never omits
+               the saddle, and save it for later messages */
+            Strcpy(mdefnambuf,
+                   x_monnam(mdef, ARTICLE_THE, (char *) 0, 0, FALSE));
+
+            otmp = obj;
+            if (u.usteed == mdef && otmp == which_armor(mdef, W_SADDLE))
+                /* "You can no longer ride <steed>." */
+                dismount_steed(DISMOUNT_POLY);
+            obj_extract_self(otmp);
+            if (otmp->owornmask) {
+                mdef->misc_worn_check &= ~otmp->owornmask;
+                if (otmp->owornmask & W_WEP)
+                    mwepgone(mdef);
+                otmp->owornmask = 0L;
+                update_mon_intrinsics(mdef, otmp, FALSE, FALSE);
+                /* give monster a chance to wear other equipment on its next
+                   move instead of waiting until it picks something up */
+                mdef->misc_worn_check |= I_SPECIAL;
+            }
+            /* add_to_minv() might free otmp [if it merges] */
+            if (vis)
+                Strcpy(onambuf, doname(otmp));
+            (void) add_to_minv(magr, otmp);
+            if (vis && canseemon(mdef)) {
+                Strcpy(buf, Monnam(magr));
+                pline("%s steals %s from %s!", buf, onambuf, mdefnambuf);
+            }
+            possibly_unwield(mdef, FALSE);
+            mdef->mstrategy &= ~STRAT_WAITFORU;
+            mselftouch(mdef, (const char *) 0, FALSE);
+            if (DEADMONSTER(mdef))
+                return (MM_DEF_DIED
+                        | (grow_up(magr, mdef) ? 0 : MM_AGR_DIED));
+            if (pm_get(pa)->mlet == S_NYMPH && !tele_restrict(magr)) {
+                boolean couldspot = canspotmon(magr);
+
+                (void) rloc(magr, TRUE);
+                if (vis && couldspot && !canspotmon(magr))
+                    pline("%s suddenly disappears!", buf);
+            }
+        }
+        tmp = 0;
+        break;
+    case AD_DREN:
+        if (!cancelled && !rn2(4))
+            xdrainenergym(mdef, (boolean) (vis && canspotmon(mdef)
+                                           && mattk->aatyp != AT_ENGL));
+        tmp = 0;
+        break;
+    case AD_DRST:
+    case AD_DRDX:
+    case AD_DRCO:
+        if (!cancelled && !rn2(8)) {
+            if (vis && canspotmon(magr))
+                pline("%s %s was poisoned!", s_suffix(Monnam(magr)),
+                      mpoisons_subj(magr, mattk));
+            if (resists_poison(mdef)) {
+                if (vis && canspotmon(mdef) && canspotmon(magr))
+                    pline_The("poison doesn't seem to affect %s.",
+                              mon_nam(mdef));
+            } else {
+                if (rn2(10))
+                    tmp += rn1(10, 6);
+                else {
+                    if (vis && canspotmon(mdef))
+                        pline_The("poison was deadly...");
+                    tmp = mdef->mhp;
+                }
+            }
+        }
+        break;
+    case AD_DRIN:
+        if (notonhead || !has_head(pd)) {
+            if (vis && canspotmon(mdef))
+                pline("%s doesn't seem harmed.", Monnam(mdef));
+            /* Not clear what to do for green slimes */
+            tmp = 0;
+            break;
+        }
+        if ((mdef->misc_worn_check & W_ARMH) && rn2(8)) {
+            if (vis && canspotmon(magr) && canseemon(mdef)) {
+                Strcpy(buf, s_suffix(Monnam(mdef)));
+                pline("%s helmet blocks %s attack to %s head.", buf,
+                      s_suffix(mon_nam(magr)), mhis(mdef));
+            }
+            break;
+        }
+        res = eat_brains(magr, mdef, vis, &tmp);
+        break;
+    case AD_SLIM:
+        if (cancelled)
+            break; /* physical damage only */
+        if (!rn2(4) && !slimeproof(pd)) {
+            if (!munslime(mdef, FALSE) && !DEADMONSTER(mdef)) {
+                if (newcham(mdef, &mons[PM_GREEN_SLIME], FALSE,
+                            (boolean) (vis && canseemon(mdef))))
+                    pd = mdef->data;
+                mdef->mstrategy &= ~STRAT_WAITFORU;
+                res = MM_HIT;
+            }
+            /* munslime attempt could have been fatal,
+               potentially to multiple monsters (SCR_FIRE) */
+            if (DEADMONSTER(magr))
+                res |= MM_AGR_DIED;
+            if (DEADMONSTER(mdef))
+                res |= MM_DEF_DIED;
+            tmp = 0;
+        }
+        break;
+    case AD_STCK:
+        if (cancelled)
+            tmp = 0;
+        break;
+    case AD_WRAP: /* monsters cannot grab one another, it's too hard */
+        if (magr->mcan)
+            tmp = 0;
+        break;
+    case AD_ENCH:
+        /* there's no msomearmor() function, so just do damage */
+        /* if (cancelled) break; */
+        break;
+    default:
+        tmp = 0;
+        break;
+    }
+    if (!tmp)
+        return res;
+
+    if ((mdef->mhp -= tmp) < 1) {
+        if (m_at(mdef->mx, mdef->my) == magr) { /* see gulpmm() */
+            remove_monster(mdef->mx, mdef->my);
+            mdef->mhp = 1; /* otherwise place_monster will complain */
+            place_monster(mdef, mdef->mx, mdef->my);
+            mdef->mhp = 0;
+        }
+        monkilled(mdef, "", (int) mattk->adtyp);
+        if (!DEADMONSTER(mdef))
+            return res; /* mdef lifesaved */
+        else if (res == MM_AGR_DIED)
+            return (MM_DEF_DIED | MM_AGR_DIED);
+
+        if (mattk->adtyp == AD_DGST) {
+            /* various checks similar to dog_eat and meatobj.
+             * after monkilled() to provide better message ordering */
+            if (mdef->cham >= LOW_PM) {
+                (void) newcham(magr, (struct permonst *) 0, FALSE, TRUE);
+            } else if (pd == &mons[PM_GREEN_SLIME] && !slimeproof(pa)) {
+                (void) newcham(magr, &mons[PM_GREEN_SLIME], FALSE, TRUE);
+            } else if (pd == &mons[PM_WRAITH]) {
+                (void) grow_up(magr, (struct monst *) 0);
+                /* don't grow up twice */
+                return (MM_DEF_DIED | (!DEADMONSTER(magr) ? 0 : MM_AGR_DIED));
+            } else if (pd == &mons[PM_NURSE]) {
+                magr->mhp = magr->mhpmax;
+            }
+        }
+        /* caveat: above digestion handling doesn't keep `pa' up to date */
+
+        return (MM_DEF_DIED | (grow_up(magr, mdef) ? 0 : MM_AGR_DIED));
+    }
+    return (res == MM_AGR_DIED) ? MM_AGR_DIED : MM_HIT;
+}
+
+/* Returns -1 when mdamagem() should continue with the damage code,
+   otherwise the value mdamagem() must return.  *tmpp is updated. */
+STATIC_OVL int
+mdm_damage_types(magr, mdef, mattk, pa, pd, cancelled, tmpp)
+register struct monst *magr, *mdef;
+register struct attack *mattk;
+struct permonst *pa, *pd;
+boolean cancelled;
+int *tmpp;
+{
+    struct obj *obj;
+    int tmp = *tmpp;
+
+    switch (mattk->adtyp) {
     case AD_STUN:
         if (magr->mcan)
             break;
@@ -1154,6 +1382,27 @@ register struct attack *mattk;
         }
         tmp = (mattk->adtyp == AD_STON ? 0 : 1);
         break;
+    default:
+        break;
+    }
+    *tmpp = tmp;
+    return -1;
+}
+
+/* Returns -1 when mdamagem() should continue with the damage code,
+   otherwise the value mdamagem() must return.  *tmpp is updated. */
+STATIC_OVL int
+mdm_status_effects(magr, mdef, mattk, pa, pd, cancelled, tmpp)
+register struct monst *magr, *mdef;
+register struct attack *mattk;
+struct permonst *pa, *pd;
+boolean cancelled;
+int *tmpp;
+{
+    char buf[BUFSZ];
+    int tmp = *tmpp;
+
+    switch (mattk->adtyp) {
     case AD_TLPT:
         if (!cancelled && tmp < mdef->mhp && !tele_restrict(mdef)) {
             char mdef_Monnam[BUFSZ];
@@ -1311,181 +1560,11 @@ register struct attack *mattk;
             /* Automatic kill if drained past level 0 */
         }
         break;
-    case AD_SSEX:
-    case AD_SITM: /* for now these are the same */
-    case AD_SEDU:
-        if (magr->mcan)
-            break;
-        /* find an object to steal, non-cursed if magr is tame */
-        for (obj = mdef->minvent; obj; obj = obj->nobj)
-            if (!magr->mtame || !obj->cursed)
-                break;
-
-        if (obj) {
-            char onambuf[BUFSZ], mdefnambuf[BUFSZ];
-
-            /* make a special x_monnam() call that never omits
-               the saddle, and save it for later messages */
-            Strcpy(mdefnambuf,
-                   x_monnam(mdef, ARTICLE_THE, (char *) 0, 0, FALSE));
-
-            otmp = obj;
-            if (u.usteed == mdef && otmp == which_armor(mdef, W_SADDLE))
-                /* "You can no longer ride <steed>." */
-                dismount_steed(DISMOUNT_POLY);
-            obj_extract_self(otmp);
-            if (otmp->owornmask) {
-                mdef->misc_worn_check &= ~otmp->owornmask;
-                if (otmp->owornmask & W_WEP)
-                    mwepgone(mdef);
-                otmp->owornmask = 0L;
-                update_mon_intrinsics(mdef, otmp, FALSE, FALSE);
-                /* give monster a chance to wear other equipment on its next
-                   move instead of waiting until it picks something up */
-                mdef->misc_worn_check |= I_SPECIAL;
-            }
-            /* add_to_minv() might free otmp [if it merges] */
-            if (vis)
-                Strcpy(onambuf, doname(otmp));
-            (void) add_to_minv(magr, otmp);
-            if (vis && canseemon(mdef)) {
-                Strcpy(buf, Monnam(magr));
-                pline("%s steals %s from %s!", buf, onambuf, mdefnambuf);
-            }
-            possibly_unwield(mdef, FALSE);
-            mdef->mstrategy &= ~STRAT_WAITFORU;
-            mselftouch(mdef, (const char *) 0, FALSE);
-            if (DEADMONSTER(mdef))
-                return (MM_DEF_DIED
-                        | (grow_up(magr, mdef) ? 0 : MM_AGR_DIED));
-            if (pm_get(pa)->mlet == S_NYMPH && !tele_restrict(magr)) {
-                boolean couldspot = canspotmon(magr);
-
-                (void) rloc(magr, TRUE);
-                if (vis && couldspot && !canspotmon(magr))
-                    pline("%s suddenly disappears!", buf);
-            }
-        }
-        tmp = 0;
-        break;
-    case AD_DREN:
-        if (!cancelled && !rn2(4))
-            xdrainenergym(mdef, (boolean) (vis && canspotmon(mdef)
-                                           && mattk->aatyp != AT_ENGL));
-        tmp = 0;
-        break;
-    case AD_DRST:
-    case AD_DRDX:
-    case AD_DRCO:
-        if (!cancelled && !rn2(8)) {
-            if (vis && canspotmon(magr))
-                pline("%s %s was poisoned!", s_suffix(Monnam(magr)),
-                      mpoisons_subj(magr, mattk));
-            if (resists_poison(mdef)) {
-                if (vis && canspotmon(mdef) && canspotmon(magr))
-                    pline_The("poison doesn't seem to affect %s.",
-                              mon_nam(mdef));
-            } else {
-                if (rn2(10))
-                    tmp += rn1(10, 6);
-                else {
-                    if (vis && canspotmon(mdef))
-                        pline_The("poison was deadly...");
-                    tmp = mdef->mhp;
-                }
-            }
-        }
-        break;
-    case AD_DRIN:
-        if (notonhead || !has_head(pd)) {
-            if (vis && canspotmon(mdef))
-                pline("%s doesn't seem harmed.", Monnam(mdef));
-            /* Not clear what to do for green slimes */
-            tmp = 0;
-            break;
-        }
-        if ((mdef->misc_worn_check & W_ARMH) && rn2(8)) {
-            if (vis && canspotmon(magr) && canseemon(mdef)) {
-                Strcpy(buf, s_suffix(Monnam(mdef)));
-                pline("%s helmet blocks %s attack to %s head.", buf,
-                      s_suffix(mon_nam(magr)), mhis(mdef));
-            }
-            break;
-        }
-        res = eat_brains(magr, mdef, vis, &tmp);
-        break;
-    case AD_SLIM:
-        if (cancelled)
-            break; /* physical damage only */
-        if (!rn2(4) && !slimeproof(pd)) {
-            if (!munslime(mdef, FALSE) && !DEADMONSTER(mdef)) {
-                if (newcham(mdef, &mons[PM_GREEN_SLIME], FALSE,
-                            (boolean) (vis && canseemon(mdef))))
-                    pd = mdef->data;
-                mdef->mstrategy &= ~STRAT_WAITFORU;
-                res = MM_HIT;
-            }
-            /* munslime attempt could have been fatal,
-               potentially to multiple monsters (SCR_FIRE) */
-            if (DEADMONSTER(magr))
-                res |= MM_AGR_DIED;
-            if (DEADMONSTER(mdef))
-                res |= MM_DEF_DIED;
-            tmp = 0;
-        }
-        break;
-    case AD_STCK:
-        if (cancelled)
-            tmp = 0;
-        break;
-    case AD_WRAP: /* monsters cannot grab one another, it's too hard */
-        if (magr->mcan)
-            tmp = 0;
-        break;
-    case AD_ENCH:
-        /* there's no msomearmor() function, so just do damage */
-        /* if (cancelled) break; */
-        break;
     default:
-        tmp = 0;
         break;
     }
-    if (!tmp)
-        return res;
-
-    if ((mdef->mhp -= tmp) < 1) {
-        if (m_at(mdef->mx, mdef->my) == magr) { /* see gulpmm() */
-            remove_monster(mdef->mx, mdef->my);
-            mdef->mhp = 1; /* otherwise place_monster will complain */
-            place_monster(mdef, mdef->mx, mdef->my);
-            mdef->mhp = 0;
-        }
-        monkilled(mdef, "", (int) mattk->adtyp);
-        if (!DEADMONSTER(mdef))
-            return res; /* mdef lifesaved */
-        else if (res == MM_AGR_DIED)
-            return (MM_DEF_DIED | MM_AGR_DIED);
-
-        if (mattk->adtyp == AD_DGST) {
-            /* various checks similar to dog_eat and meatobj.
-             * after monkilled() to provide better message ordering */
-            if (mdef->cham >= LOW_PM) {
-                (void) newcham(magr, (struct permonst *) 0, FALSE, TRUE);
-            } else if (pd == &mons[PM_GREEN_SLIME] && !slimeproof(pa)) {
-                (void) newcham(magr, &mons[PM_GREEN_SLIME], FALSE, TRUE);
-            } else if (pd == &mons[PM_WRAITH]) {
-                (void) grow_up(magr, (struct monst *) 0);
-                /* don't grow up twice */
-                return (MM_DEF_DIED | (!DEADMONSTER(magr) ? 0 : MM_AGR_DIED));
-            } else if (pd == &mons[PM_NURSE]) {
-                magr->mhp = magr->mhpmax;
-            }
-        }
-        /* caveat: above digestion handling doesn't keep `pa' up to date */
-
-        return (MM_DEF_DIED | (grow_up(magr, mdef) ? 0 : MM_AGR_DIED));
-    }
-    return (res == MM_AGR_DIED) ? MM_AGR_DIED : MM_HIT;
+    *tmpp = tmp;
+    return -1;
 }
 
 void

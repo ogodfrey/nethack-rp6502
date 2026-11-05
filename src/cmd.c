@@ -195,6 +195,12 @@ STATIC_DCL void FDECL(characteristics_enlightenment, (int, int));
 STATIC_DCL void FDECL(one_characteristic, (int, int, int));
 STATIC_DCL void FDECL(status_enlightenment, (int, int));
 STATIC_DCL void FDECL(attributes_enlightenment, (int, int));
+STATIC_DCL void FDECL(attr_enl_resist, (char *, int));
+STATIC_DCL void FDECL(attr_enl_senses, (char *, int));
+STATIC_DCL void FDECL(attr_enl_transport, (char *, int));
+STATIC_DCL void FDECL(attr_enl_physical, (char *, int));
+STATIC_DCL void FDECL(attr_enl_misc, (char *, int));
+STATIC_DCL void FDECL(attr_enl_mortality, (char *, int));
 
 STATIC_DCL void FDECL(add_herecmd_menuitem, (winid, int NDECL((*)),
                                              const char *));
@@ -2613,9 +2619,6 @@ attributes_enlightenment(unused_mode, final)
 int unused_mode UNUSED;
 int final;
 {
-    static NEARDATA const char if_surroundings_permitted[] =
-        " if surroundings permitted";
-    int ltmp, armpro;
     char buf[BUFSZ];
 
     /*\
@@ -2642,6 +2645,14 @@ int final;
         enl_msg("Your alignment ", "is", "was", buf, "");
     }
 
+    attr_enl_resist(buf, final);
+}
+
+STATIC_OVL void
+attr_enl_resist(buf, final)
+char *buf;
+int final;
+{
     /*** Resistances to troubles ***/
     if (Invulnerable)
         you_are("invulnerable", from_what(INVULNERABLE));
@@ -2673,6 +2684,14 @@ int final;
     if (u.uedibility)
         you_can("recognize detrimental food", "");
 
+    attr_enl_senses(buf, final);
+}
+
+STATIC_OVL void
+attr_enl_senses(buf, final)
+char *buf;
+int final;
+{
     /*** Vision and senses ***/
     if (!Blind && (Blinded || !haseyes(youmonst.data)))
         you_can("see", from_what(-BLINDED)); /* Eyes of the Overworld */
@@ -2768,6 +2787,17 @@ int final;
     if (Conflict)
         enl_msg("You cause", "", "d", " conflict", from_what(CONFLICT));
 
+    attr_enl_transport(buf, final);
+}
+
+STATIC_OVL void
+attr_enl_transport(buf, final)
+char *buf;
+int final;
+{
+    static NEARDATA const char if_surroundings_permitted[] =
+        " if surroundings permitted";
+
     /*** Transportation ***/
     if (Jumping)
         you_can("jump", from_what(JUMPING));
@@ -2835,6 +2865,16 @@ int final;
         you_can("breathe water", from_what(MAGICAL_BREATHING));
     if (Passes_walls)
         you_can("walk through walls", from_what(PASSES_WALLS));
+
+    attr_enl_physical(buf, final);
+}
+
+STATIC_OVL void
+attr_enl_physical(buf, final)
+char *buf;
+int final;
+{
+    int armpro;
 
     /*** Physical attributes ***/
     if (Regeneration)
@@ -2938,6 +2978,16 @@ int final;
     if (Lifesaved)
         enl_msg("Your life ", "will be", "would have been", " saved", "");
 
+    attr_enl_misc(buf, final);
+}
+
+STATIC_OVL void
+attr_enl_misc(buf, final)
+char *buf;
+int final;
+{
+    int ltmp;
+
     /*** Miscellany ***/
     if (Luck) {
         ltmp = abs((int) Luck);
@@ -3001,6 +3051,14 @@ int final;
     }
 #endif
 
+    attr_enl_mortality(buf, final);
+}
+
+STATIC_OVL void
+attr_enl_mortality(buf, final)
+char *buf;
+int final;
+{
     {
         const char *p;
 

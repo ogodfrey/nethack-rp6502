@@ -466,6 +466,18 @@ static NEARDATA const char styluses[] = { ALL_CLASSES, ALLOW_NONE,
  * moonstone  -  6      (orthoclase)    * amber      -  2-2.5
  */
 
+static void engr_wand_effect(struct obj *otmp, struct engr *oep, xchar oetype,
+                             xchar *type, boolean *ptext, boolean *dengr,
+                             boolean *teleengr, boolean *doknown,
+                             boolean *doblind, char *buf,
+                             char *post_engr_text);
+static void engr_set_multi(struct obj *otmp, xchar type, int len,
+                           int *maxelen);
+static const char *engr_verb(xchar type, boolean adding, const char **eloc);
+static void engr_chop(char *ebuf, int len, int maxelen);
+static boolean engr_tool_effect(struct obj *otmp, struct engr *oep,
+                                xchar *type, boolean *ptext, boolean *dengr);
+
 /* return 1 if action took 1 (or more) moves, 0 if error or aborted */
 int
 doengrave()
@@ -649,157 +661,9 @@ doengrave()
             if (!can_reach_floor(TRUE))
                 ptext = FALSE;
 
-            switch (otmp->otyp) {
-            /* DUST wands */
-            default:
-                break;
-            /* NODIR wands */
-            case WAN_LIGHT:
-            case WAN_SECRET_DOOR_DETECTION:
-            case WAN_CREATE_MONSTER:
-            case WAN_WISHING:
-            case WAN_ENLIGHTENMENT:
-                zapnodir(otmp);
-                break;
-            /* IMMEDIATE wands */
-            /* If wand is "IMMEDIATE", remember to affect the
-             * previous engraving even if turning to dust.
-             */
-            case WAN_STRIKING:
-                Strcpy(post_engr_text,
-                    "The wand unsuccessfully fights your attempt to write!");
-                break;
-            case WAN_SLOW_MONSTER:
-                if (!Blind) {
-                    Sprintf(post_engr_text, "The bugs on the %s slow down!",
-                            surface(u.ux, u.uy));
-                }
-                break;
-            case WAN_SPEED_MONSTER:
-                if (!Blind) {
-                    Sprintf(post_engr_text, "The bugs on the %s speed up!",
-                            surface(u.ux, u.uy));
-                }
-                break;
-            case WAN_POLYMORPH:
-                if (oep) {
-                    if (!Blind) {
-                        type = (xchar) 0; /* random */
-                        (void) random_engraving(buf);
-                    } else {
-                        /* keep the same type so that feels don't
-                           change and only the text is altered,
-                           but you won't know anyway because
-                           you're a _blind writer_ */
-                        if (oetype)
-                            type = oetype;
-                        xcrypt(blengr(), buf);
-                    }
-                    dengr = TRUE;
-                }
-                break;
-            case WAN_NOTHING:
-            case WAN_UNDEAD_TURNING:
-            case WAN_OPENING:
-            case WAN_LOCKING:
-            case WAN_PROBING:
-                break;
-            /* RAY wands */
-            case WAN_MAGIC_MISSILE:
-                ptext = TRUE;
-                if (!Blind) {
-                    Sprintf(post_engr_text,
-                            "The %s is riddled by bullet holes!",
-                            surface(u.ux, u.uy));
-                }
-                break;
-            /* can't tell sleep from death - Eric Backus */
-            case WAN_SLEEP:
-            case WAN_DEATH:
-                if (!Blind) {
-                    Sprintf(post_engr_text, "The bugs on the %s stop moving!",
-                            surface(u.ux, u.uy));
-                }
-                break;
-            case WAN_COLD:
-                if (!Blind)
-                    Strcpy(post_engr_text,
-                           "A few ice cubes drop from the wand.");
-                if (!oep || (oep->engr_type != BURN))
-                    break;
-                /*FALLTHRU*/
-            case WAN_CANCELLATION:
-            case WAN_MAKE_INVISIBLE:
-                if (oep && oep->engr_type != HEADSTONE) {
-                    if (!Blind)
-                        pline_The("engraving on the %s vanishes!",
-                                  surface(u.ux, u.uy));
-                    dengr = TRUE;
-                }
-                break;
-            case WAN_TELEPORTATION:
-                if (oep && oep->engr_type != HEADSTONE) {
-                    if (!Blind)
-                        pline_The("engraving on the %s vanishes!",
-                                  surface(u.ux, u.uy));
-                    teleengr = TRUE;
-                }
-                break;
-            /* type = ENGRAVE wands */
-            case WAN_DIGGING:
-                ptext = TRUE;
-                type = ENGRAVE;
-                if (!oc_get(&objects[otmp->otyp])->oc_name_known) {
-                    if (flags.verbose)
-                        pline("This %s is a wand of digging!", xname(otmp));
-                    doknown = TRUE;
-                }
-                Strcpy(post_engr_text,
-                       (Blind && !Deaf)
-                          ? "You hear drilling!"    /* Deaf-aware */
-                          : Blind
-                             ? "You feel tremors."
-                             : IS_GRAVE(lev_get(u.ux, u.uy).typ)
-                                 ? "Chips fly out from the headstone."
-                                 : is_ice(u.ux, u.uy)
-                                    ? "Ice chips fly up from the ice surface!"
-                                    : (lev_get(u.ux, u.uy).typ
-                                       == DRAWBRIDGE_DOWN)
-                                       ? "Splinters fly up from the bridge."
-                                       : "Gravel flies up from the floor.");
-                break;
-            /* type = BURN wands */
-            case WAN_FIRE:
-                ptext = TRUE;
-                type = BURN;
-                if (!oc_get(&objects[otmp->otyp])->oc_name_known) {
-                    if (flags.verbose)
-                        pline("This %s is a wand of fire!", xname(otmp));
-                    doknown = TRUE;
-                }
-                Strcpy(post_engr_text, Blind ? "You feel the wand heat up."
-                                             : "Flames fly from the wand.");
-                break;
-            case WAN_LIGHTNING:
-                ptext = TRUE;
-                type = BURN;
-                if (!oc_get(&objects[otmp->otyp])->oc_name_known) {
-                    if (flags.verbose)
-                        pline("This %s is a wand of lightning!", xname(otmp));
-                    doknown = TRUE;
-                }
-                if (!Blind) {
-                    Strcpy(post_engr_text, "Lightning arcs from the wand.");
-                    doblind = TRUE;
-                } else
-                    Strcpy(post_engr_text, !Deaf
-                                ? "You hear crackling!"  /* Deaf-aware */
-                                : "Your hair stands up!");
-                break;
-
-            /* type = MARK wands */
-            /* type = ENGR_BLOOD wands */
-            }
+            engr_wand_effect(otmp, oep, oetype, &type, &ptext, &dengr,
+                             &teleengr, &doknown, &doblind, buf,
+                             post_engr_text);
         } else { /* end if zappable */
             /* failing to wrest one last charge takes time */
             ptext = FALSE; /* use "early exit" below, return 1 */
@@ -826,42 +690,8 @@ doengrave()
         break;
 
     case TOOL_CLASS:
-        if (otmp == ublindf) {
-            pline(
-                "That is a bit difficult to engrave with, don't you think?");
+        if (engr_tool_effect(otmp, oep, &type, &ptext, &dengr))
             return 0;
-        }
-        switch (otmp->otyp) {
-        case MAGIC_MARKER:
-            if (otmp->spe <= 0)
-                Your("marker has dried out.");
-            else
-                type = MARK;
-            break;
-        case TOWEL:
-            /* Can't really engrave with a towel */
-            ptext = FALSE;
-            if (oep)
-                if (oep->engr_type == DUST
-                    || oep->engr_type == ENGR_BLOOD
-                    || oep->engr_type == MARK) {
-                    if (is_wet_towel(otmp))
-                        dry_a_towel(otmp, -1, TRUE);
-                    if (!Blind)
-                        You("wipe out the message here.");
-                    else
-                        pline("%s %s.", Yobjnam2(otmp, "get"),
-                              is_ice(u.ux, u.uy) ? "frosty" : "dusty");
-                    dengr = TRUE;
-                } else
-                    pline("%s can't wipe out this engraving.", Yname2(otmp));
-            else
-                pline("%s %s.", Yobjnam2(otmp, "get"),
-                      is_ice(u.ux, u.uy) ? "frosty" : "dusty");
-            break;
-        default:
-            break;
-        }
         break;
 
     case VENOM_CLASS:
@@ -984,34 +814,7 @@ doengrave()
     }
 
     eloc = surface(u.ux, u.uy);
-    switch (type) {
-    default:
-        everb = (oep && !eow ? "add to the weird writing on"
-                             : "write strangely on");
-        break;
-    case DUST:
-        everb = (oep && !eow ? "add to the writing in" : "write in");
-        eloc = is_ice(u.ux, u.uy) ? "frost" : "dust";
-        break;
-    case HEADSTONE:
-        everb = (oep && !eow ? "add to the epitaph on" : "engrave on");
-        break;
-    case ENGRAVE:
-        everb = (oep && !eow ? "add to the engraving in" : "engrave in");
-        break;
-    case BURN:
-        everb = (oep && !eow
-                     ? (is_ice(u.ux, u.uy) ? "add to the text melted into"
-                                           : "add to the text burned into")
-                     : (is_ice(u.ux, u.uy) ? "melt into" : "burn into"));
-        break;
-    case MARK:
-        everb = (oep && !eow ? "add to the graffiti on" : "scribble on");
-        break;
-    case ENGR_BLOOD:
-        everb = (oep && !eow ? "add to the scrawl on" : "scrawl on");
-        break;
-    }
+    everb = engr_verb(type, oep && !eow, &eloc);
 
     /* Tell adventurer what is going on */
     if (otmp != &zeroobj)
@@ -1068,6 +871,187 @@ doengrave()
     /* Figure out how long it took to engrave, and if player has
      * engraved too much.
      */
+    engr_set_multi(otmp, type, len, &maxelen);
+
+    /* Chop engraving down to size if necessary */
+    engr_chop(ebuf, len, maxelen);
+
+    if (oep) /* add to existing engraving */
+        Strcpy(buf, oep->engr_txt);
+    (void) strncat(buf, ebuf, BUFSZ - (int) strlen(buf) - 1);
+    /* Put the engraving onto the map */
+    make_engr_at(u.ux, u.uy, buf, moves - multi, type);
+
+    if (post_engr_text[0])
+        pline("%s", post_engr_text);
+    if (doblind && !resists_blnd(&youmonst)) {
+        You("are blinded by the flash!");
+        make_blinded((long) rnd(50), FALSE);
+        if (!Blind)
+            Your1(vision_clears);
+    }
+    return 1;
+}
+
+static void
+engr_wand_effect(struct obj *otmp, struct engr *oep, xchar oetype,
+                 xchar *type, boolean *ptext, boolean *dengr,
+                 boolean *teleengr, boolean *doknown, boolean *doblind,
+                 char *buf, char *post_engr_text)
+{
+    switch (otmp->otyp) {
+    /* DUST wands */
+    default:
+        break;
+    /* NODIR wands */
+    case WAN_LIGHT:
+    case WAN_SECRET_DOOR_DETECTION:
+    case WAN_CREATE_MONSTER:
+    case WAN_WISHING:
+    case WAN_ENLIGHTENMENT:
+        zapnodir(otmp);
+        break;
+    /* IMMEDIATE wands */
+    /* If wand is "IMMEDIATE", remember to affect the
+     * previous engraving even if turning to dust.
+     */
+    case WAN_STRIKING:
+        Strcpy(post_engr_text,
+               "The wand unsuccessfully fights your attempt to write!");
+        break;
+    case WAN_SLOW_MONSTER:
+        if (!Blind) {
+            Sprintf(post_engr_text, "The bugs on the %s slow down!",
+                    surface(u.ux, u.uy));
+        }
+        break;
+    case WAN_SPEED_MONSTER:
+        if (!Blind) {
+            Sprintf(post_engr_text, "The bugs on the %s speed up!",
+                    surface(u.ux, u.uy));
+        }
+        break;
+    case WAN_POLYMORPH:
+        if (oep) {
+            if (!Blind) {
+                *type = (xchar) 0; /* random */
+                (void) random_engraving(buf);
+            } else {
+                /* keep the same type so that feels don't
+                   change and only the text is altered,
+                   but you won't know anyway because
+                   you're a _blind writer_ */
+                if (oetype)
+                    *type = oetype;
+                xcrypt(blengr(), buf);
+            }
+            *dengr = TRUE;
+        }
+        break;
+    case WAN_NOTHING:
+    case WAN_UNDEAD_TURNING:
+    case WAN_OPENING:
+    case WAN_LOCKING:
+    case WAN_PROBING:
+        break;
+    /* RAY wands */
+    case WAN_MAGIC_MISSILE:
+        *ptext = TRUE;
+        if (!Blind) {
+            Sprintf(post_engr_text, "The %s is riddled by bullet holes!",
+                    surface(u.ux, u.uy));
+        }
+        break;
+    /* can't tell sleep from death - Eric Backus */
+    case WAN_SLEEP:
+    case WAN_DEATH:
+        if (!Blind) {
+            Sprintf(post_engr_text, "The bugs on the %s stop moving!",
+                    surface(u.ux, u.uy));
+        }
+        break;
+    case WAN_COLD:
+        if (!Blind)
+            Strcpy(post_engr_text, "A few ice cubes drop from the wand.");
+        if (!oep || (oep->engr_type != BURN))
+            break;
+        /*FALLTHRU*/
+    case WAN_CANCELLATION:
+    case WAN_MAKE_INVISIBLE:
+        if (oep && oep->engr_type != HEADSTONE) {
+            if (!Blind)
+                pline_The("engraving on the %s vanishes!",
+                          surface(u.ux, u.uy));
+            *dengr = TRUE;
+        }
+        break;
+    case WAN_TELEPORTATION:
+        if (oep && oep->engr_type != HEADSTONE) {
+            if (!Blind)
+                pline_The("engraving on the %s vanishes!",
+                          surface(u.ux, u.uy));
+            *teleengr = TRUE;
+        }
+        break;
+    /* type = ENGRAVE wands */
+    case WAN_DIGGING:
+        *ptext = TRUE;
+        *type = ENGRAVE;
+        if (!oc_get(&objects[otmp->otyp])->oc_name_known) {
+            if (flags.verbose)
+                pline("This %s is a wand of digging!", xname(otmp));
+            *doknown = TRUE;
+        }
+        Strcpy(post_engr_text,
+               (Blind && !Deaf)
+                  ? "You hear drilling!"    /* Deaf-aware */
+                  : Blind
+                     ? "You feel tremors."
+                     : IS_GRAVE(lev_get(u.ux, u.uy).typ)
+                         ? "Chips fly out from the headstone."
+                         : is_ice(u.ux, u.uy)
+                            ? "Ice chips fly up from the ice surface!"
+                            : (lev_get(u.ux, u.uy).typ == DRAWBRIDGE_DOWN)
+                               ? "Splinters fly up from the bridge."
+                               : "Gravel flies up from the floor.");
+        break;
+    /* type = BURN wands */
+    case WAN_FIRE:
+        *ptext = TRUE;
+        *type = BURN;
+        if (!oc_get(&objects[otmp->otyp])->oc_name_known) {
+            if (flags.verbose)
+                pline("This %s is a wand of fire!", xname(otmp));
+            *doknown = TRUE;
+        }
+        Strcpy(post_engr_text, Blind ? "You feel the wand heat up."
+                                     : "Flames fly from the wand.");
+        break;
+    case WAN_LIGHTNING:
+        *ptext = TRUE;
+        *type = BURN;
+        if (!oc_get(&objects[otmp->otyp])->oc_name_known) {
+            if (flags.verbose)
+                pline("This %s is a wand of lightning!", xname(otmp));
+            *doknown = TRUE;
+        }
+        if (!Blind) {
+            Strcpy(post_engr_text, "Lightning arcs from the wand.");
+            *doblind = TRUE;
+        } else
+            Strcpy(post_engr_text, !Deaf
+                        ? "You hear crackling!"  /* Deaf-aware */
+                        : "Your hair stands up!");
+        break;
+
+    /* type = MARK wands */
+    /* type = ENGR_BLOOD wands */
+    }
+}
+
+static void
+engr_set_multi(struct obj *otmp, xchar type, int len, int *maxelen)
+{
     switch (type) {
     default:
         multi = -(len / 10);
@@ -1085,7 +1069,7 @@ doengrave()
         if (otmp->oclass == WEAPON_CLASS
             && (otmp->otyp != ATHAME || otmp->cursed)) {
             multi = -len;
-            maxelen = ((otmp->spe + 3) * 2) + 1;
+            *maxelen = ((otmp->spe + 3) * 2) + 1;
             /* -2 => 3, -1 => 5, 0 => 7, +1 => 9, +2 => 11
              * Note: this does not allow a +0 anything (except an athame)
              * to engrave "Elbereth" all at once.
@@ -1093,8 +1077,8 @@ doengrave()
              */
             pline("%s dull.", Yobjnam2(otmp, "get"));
             costly_alteration(otmp, COST_DEGRD);
-            if (len > maxelen) {
-                multi = -maxelen;
+            if (len > *maxelen) {
+                multi = -*maxelen;
                 otmp->spe = -3;
             } else if (len > 1)
                 otmp->spe -= len >> 1;
@@ -1116,11 +1100,11 @@ doengrave()
     case MARK:
         multi = -(len / 10);
         if (otmp->otyp == MAGIC_MARKER) {
-            maxelen = otmp->spe * 2; /* one charge / 2 letters */
-            if (len > maxelen) {
+            *maxelen = otmp->spe * 2; /* one charge / 2 letters */
+            if (len > *maxelen) {
                 Your("marker dries out.");
                 otmp->spe = 0;
-                multi = -(maxelen / 10);
+                multi = -(*maxelen / 10);
             } else if (len > 1)
                 otmp->spe -= len >> 1;
             else
@@ -1135,8 +1119,91 @@ doengrave()
             nomovemsg = "You finish scrawling.";
         break;
     }
+}
 
-    /* Chop engraving down to size if necessary */
+static const char *
+engr_verb(xchar type, boolean adding, const char **eloc)
+{
+    const char *everb;
+
+    switch (type) {
+    default:
+        everb = (adding ? "add to the weird writing on"
+                        : "write strangely on");
+        break;
+    case DUST:
+        everb = (adding ? "add to the writing in" : "write in");
+        *eloc = is_ice(u.ux, u.uy) ? "frost" : "dust";
+        break;
+    case HEADSTONE:
+        everb = (adding ? "add to the epitaph on" : "engrave on");
+        break;
+    case ENGRAVE:
+        everb = (adding ? "add to the engraving in" : "engrave in");
+        break;
+    case BURN:
+        everb = (adding
+                     ? (is_ice(u.ux, u.uy) ? "add to the text melted into"
+                                           : "add to the text burned into")
+                     : (is_ice(u.ux, u.uy) ? "melt into" : "burn into"));
+        break;
+    case MARK:
+        everb = (adding ? "add to the graffiti on" : "scribble on");
+        break;
+    case ENGR_BLOOD:
+        everb = (adding ? "add to the scrawl on" : "scrawl on");
+        break;
+    }
+    return everb;
+}
+
+static boolean
+engr_tool_effect(struct obj *otmp, struct engr *oep, xchar *type,
+                 boolean *ptext, boolean *dengr)
+{
+    if (otmp == ublindf) {
+        pline(
+            "That is a bit difficult to engrave with, don't you think?");
+        return TRUE;
+    }
+    switch (otmp->otyp) {
+    case MAGIC_MARKER:
+        if (otmp->spe <= 0)
+            Your("marker has dried out.");
+        else
+            *type = MARK;
+        break;
+    case TOWEL:
+        /* Can't really engrave with a towel */
+        *ptext = FALSE;
+        if (oep)
+            if (oep->engr_type == DUST || oep->engr_type == ENGR_BLOOD
+                || oep->engr_type == MARK) {
+                if (is_wet_towel(otmp))
+                    dry_a_towel(otmp, -1, TRUE);
+                if (!Blind)
+                    You("wipe out the message here.");
+                else
+                    pline("%s %s.", Yobjnam2(otmp, "get"),
+                          is_ice(u.ux, u.uy) ? "frosty" : "dusty");
+                *dengr = TRUE;
+            } else
+                pline("%s can't wipe out this engraving.", Yname2(otmp));
+        else
+            pline("%s %s.", Yobjnam2(otmp, "get"),
+                  is_ice(u.ux, u.uy) ? "frosty" : "dusty");
+        break;
+    default:
+        break;
+    }
+    return FALSE;
+}
+
+static void
+engr_chop(char *ebuf, int len, int maxelen)
+{
+    char *sp;
+
     if (len > maxelen) {
         for (sp = ebuf; maxelen && *sp; sp++)
             if (!(*sp == ' '))
@@ -1148,22 +1215,6 @@ doengrave()
             You("are only able to write \"%s\".", ebuf);
         }
     }
-
-    if (oep) /* add to existing engraving */
-        Strcpy(buf, oep->engr_txt);
-    (void) strncat(buf, ebuf, BUFSZ - (int) strlen(buf) - 1);
-    /* Put the engraving onto the map */
-    make_engr_at(u.ux, u.uy, buf, moves - multi, type);
-
-    if (post_engr_text[0])
-        pline("%s", post_engr_text);
-    if (doblind && !resists_blnd(&youmonst)) {
-        You("are blinded by the flash!");
-        make_blinded((long) rnd(50), FALSE);
-        if (!Blind)
-            Your1(vision_clears);
-    }
-    return 1;
 }
 
 /* while loading bones, clean up text which might accidentally

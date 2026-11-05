@@ -9,6 +9,18 @@ static int explosion[3][3] = { { S_explode1, S_explode4, S_explode7 },
                                { S_explode2, S_explode5, S_explode8 },
                                { S_explode3, S_explode6, S_explode9 } };
 
+static void explode_show(int x, int y, int expltype, int explmask[3][3],
+                         boolean any_shield);
+static void explode_mon_msg(struct monst *mtmp, int mx, int my, uchar adtyp,
+                            char olet, const char *str);
+static uchar explode_mon_death(struct monst *mtmp, struct monst *mdef,
+                               uchar adtyp);
+static void explode_hero_hurt(int x, int y, int type, char olet, uchar adtyp,
+                              boolean physical_dmg, int damu, int uhurt,
+                              boolean do_hallu, const char *str,
+                              char *hallu_buf, boolean generic,
+                              boolean grabbing, coord grabxy);
+
 /* Note: I had to choose one of three possible kinds of "type" when writing
  * this function: a wand type (like in zap.c), an adtyp, or an object type.
  * Wand types get complex because they must be converted to adtyps for
@@ -32,8 +44,7 @@ int dam;
 char olet;
 int expltype;
 {
-    int i, j, k, damu = dam;
-    boolean starting = 1;
+    int i, j, damu = dam;
     boolean visible, any_shield;
     int uhurt = 0; /* 0=unhurt, 1=items damaged, 2=you and items damaged */
     const char *str = (const char *) 0;
@@ -255,50 +266,7 @@ int expltype;
         }
 
     if (visible) {
-        /* Start the explosion */
-        for (i = 0; i < 3; i++)
-            for (j = 0; j < 3; j++) {
-                if (explmask[i][j] == 2)
-                    continue;
-                tmp_at(starting ? DISP_BEAM : DISP_CHANGE,
-                       explosion_to_glyph(expltype, explosion[i][j]));
-                tmp_at(i + x - 1, j + y - 1);
-                starting = 0;
-            }
-        curs_on_u(); /* will flush screen and output */
-
-        if (any_shield && flags.sparkle) { /* simulate shield effect */
-            for (k = 0; k < SHIELD_COUNT; k++) {
-                for (i = 0; i < 3; i++)
-                    for (j = 0; j < 3; j++) {
-                        if (explmask[i][j] == 1)
-                            /*
-                             * Bypass tmp_at() and send the shield glyphs
-                             * directly to the buffered screen.  tmp_at()
-                             * will clean up the location for us later.
-                             */
-                            show_glyph(i + x - 1, j + y - 1,
-                                       cmap_to_glyph(shield_static[k]));
-                    }
-                curs_on_u(); /* will flush screen and output */
-                delay_output();
-            }
-
-            /* Cover last shield glyph with blast symbol. */
-            for (i = 0; i < 3; i++)
-                for (j = 0; j < 3; j++) {
-                    if (explmask[i][j] == 1)
-                        show_glyph(
-                            i + x - 1, j + y - 1,
-                            explosion_to_glyph(expltype, explosion[i][j]));
-                }
-
-        } else { /* delay a little bit. */
-            delay_output();
-            delay_output();
-        }
-
-        tmp_at(DISP_END, 0); /* clear the explosion */
+        explode_show(x, y, expltype, explmask, any_shield);
     } else {
         if (olet == MON_EXPLODE) {
             str = "explosion";
@@ -340,71 +308,7 @@ int expltype;
                     } while (*hallu_buf != lowc(*hallu_buf));
                     str = hallu_buf;
                 }
-                if (u.uswallow && mtmp == u.ustuck) {
-                    const char *adj = (char *) 0;
-
-                    if (is_animal(u.ustuck->data)) {
-                        switch (adtyp) {
-                        case AD_FIRE:
-                            adj = "heartburn";
-                            break;
-                        case AD_COLD:
-                            adj = "chilly";
-                            break;
-                        case AD_DISN:
-                            if (olet == WAND_CLASS)
-                                adj = "irradiated by pure energy";
-                            else
-                                adj = "perforated";
-                            break;
-                        case AD_ELEC:
-                            adj = "shocked";
-                            break;
-                        case AD_DRST:
-                            adj = "poisoned";
-                            break;
-                        case AD_ACID:
-                            adj = "an upset stomach";
-                            break;
-                        default:
-                            adj = "fried";
-                            break;
-                        }
-                        pline("%s gets %s!", Monnam(u.ustuck), adj);
-                    } else {
-                        switch (adtyp) {
-                        case AD_FIRE:
-                            adj = "toasted";
-                            break;
-                        case AD_COLD:
-                            adj = "chilly";
-                            break;
-                        case AD_DISN:
-                            if (olet == WAND_CLASS)
-                                adj = "overwhelmed by pure energy";
-                            else
-                                adj = "perforated";
-                            break;
-                        case AD_ELEC:
-                            adj = "shocked";
-                            break;
-                        case AD_DRST:
-                            adj = "intoxicated";
-                            break;
-                        case AD_ACID:
-                            adj = "burned";
-                            break;
-                        default:
-                            adj = "fried";
-                            break;
-                        }
-                        pline("%s gets slightly %s!", Monnam(u.ustuck), adj);
-                    }
-                } else if (cansee(i + x - 1, j + y - 1)) {
-                    if (mtmp->m_ap_type)
-                        seemimic(mtmp);
-                    pline("%s is caught in the %s!", Monnam(mtmp), str);
-                }
+                explode_mon_msg(mtmp, i + x - 1, j + y - 1, adtyp, olet, str);
 
                 idamres += destroy_mitem(mtmp, SCROLL_CLASS, (int) adtyp);
                 idamres += destroy_mitem(mtmp, SPBOOK_CLASS, (int) adtyp);
@@ -444,40 +348,195 @@ int expltype;
                     mtmp->mhp -= mdam;
                     mtmp->mhp -= (idamres + idamnonres);
                 }
-                if (DEADMONSTER(mtmp)) {
-                    int xkflg = ((adtyp == AD_FIRE
-                                  && completelyburns(mtmp->data))
-                                 ? XKILL_NOCORPSE : 0);
-
-                    if (!context.mon_moving) {
-                        xkilled(mtmp, XKILL_GIVEMSG | xkflg);
-                    } else if (mdef && mtmp == mdef) {
-                        /* 'mdef' killed self trying to cure being turned
-                         * into slime due to some action by the player.
-                         * Hero gets the credit (experience) and most of
-                         * the blame (possible loss of alignment and/or
-                         * luck and/or telepathy depending on mtmp) but
-                         * doesn't break pacifism.  xkilled()'s message
-                         * would be "you killed <mdef>" so give our own.
-                         */
-                        if (cansee(mtmp->mx, mtmp->my) || canspotmon(mtmp))
-                            pline("%s is %s!", Monnam(mtmp),
-                                  xkflg ? "burned completely"
-                                        : nonliving(mtmp->data) ? "destroyed"
-                                                                : "killed");
-                        xkilled(mtmp, XKILL_NOMSG | XKILL_NOCONDUCT | xkflg);
-                    } else {
-                        if (xkflg)
-                            adtyp = AD_RBRE; /* no corpse */
-                        monkilled(mtmp, "", (int) adtyp);
-                    }
-                } else if (!context.mon_moving) {
-                    /* all affected monsters, even if mdef is set */
-                    setmangry(mtmp, TRUE);
-                }
+                adtyp = explode_mon_death(mtmp, mdef, adtyp);
             }
 
     /* Do your injury last */
+    explode_hero_hurt(x, y, type, olet, adtyp, physical_dmg, damu, uhurt,
+                      do_hallu, str, hallu_buf, generic, grabbing, grabxy);
+
+    if (shopdamage) {
+        pay_for_damage((adtyp == AD_FIRE) ? "burn away"
+                          : (adtyp == AD_COLD) ? "shatter"
+                             : (adtyp == AD_DISN) ? "disintegrate"
+                                : "destroy",
+                       FALSE);
+    }
+
+    /* explosions are noisy */
+    i = dam * dam;
+    if (i < 50)
+        i = 50; /* in case random damage is very small */
+    if (inside_engulfer)
+        i = (i + 3) / 4;
+    wake_nearto(x, y, i);
+}
+
+static void
+explode_show(int x, int y, int expltype, int explmask[3][3], boolean any_shield)
+{
+    int i, j, k;
+    boolean starting = 1;
+
+    /* Start the explosion */
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 3; j++) {
+            if (explmask[i][j] == 2)
+                continue;
+            tmp_at(starting ? DISP_BEAM : DISP_CHANGE,
+                   explosion_to_glyph(expltype, explosion[i][j]));
+            tmp_at(i + x - 1, j + y - 1);
+            starting = 0;
+        }
+    curs_on_u(); /* will flush screen and output */
+
+    if (any_shield && flags.sparkle) { /* simulate shield effect */
+        for (k = 0; k < SHIELD_COUNT; k++) {
+            for (i = 0; i < 3; i++)
+                for (j = 0; j < 3; j++) {
+                    if (explmask[i][j] == 1)
+                        /*
+                         * Bypass tmp_at() and send the shield glyphs
+                         * directly to the buffered screen.  tmp_at()
+                         * will clean up the location for us later.
+                         */
+                        show_glyph(i + x - 1, j + y - 1,
+                                   cmap_to_glyph(shield_static[k]));
+                }
+            curs_on_u(); /* will flush screen and output */
+            delay_output();
+        }
+
+        /* Cover last shield glyph with blast symbol. */
+        for (i = 0; i < 3; i++)
+            for (j = 0; j < 3; j++) {
+                if (explmask[i][j] == 1)
+                    show_glyph(
+                        i + x - 1, j + y - 1,
+                        explosion_to_glyph(expltype, explosion[i][j]));
+            }
+
+    } else { /* delay a little bit. */
+        delay_output();
+        delay_output();
+    }
+
+    tmp_at(DISP_END, 0); /* clear the explosion */
+}
+
+static void
+explode_mon_msg(struct monst *mtmp, int mx, int my, uchar adtyp, char olet,
+                const char *str)
+{
+    if (u.uswallow && mtmp == u.ustuck) {
+        const char *adj = (char *) 0;
+
+        if (is_animal(u.ustuck->data)) {
+            switch (adtyp) {
+            case AD_FIRE:
+                adj = "heartburn";
+                break;
+            case AD_COLD:
+                adj = "chilly";
+                break;
+            case AD_DISN:
+                if (olet == WAND_CLASS)
+                    adj = "irradiated by pure energy";
+                else
+                    adj = "perforated";
+                break;
+            case AD_ELEC:
+                adj = "shocked";
+                break;
+            case AD_DRST:
+                adj = "poisoned";
+                break;
+            case AD_ACID:
+                adj = "an upset stomach";
+                break;
+            default:
+                adj = "fried";
+                break;
+            }
+            pline("%s gets %s!", Monnam(u.ustuck), adj);
+        } else {
+            switch (adtyp) {
+            case AD_FIRE:
+                adj = "toasted";
+                break;
+            case AD_COLD:
+                adj = "chilly";
+                break;
+            case AD_DISN:
+                if (olet == WAND_CLASS)
+                    adj = "overwhelmed by pure energy";
+                else
+                    adj = "perforated";
+                break;
+            case AD_ELEC:
+                adj = "shocked";
+                break;
+            case AD_DRST:
+                adj = "intoxicated";
+                break;
+            case AD_ACID:
+                adj = "burned";
+                break;
+            default:
+                adj = "fried";
+                break;
+            }
+            pline("%s gets slightly %s!", Monnam(u.ustuck), adj);
+        }
+    } else if (cansee(mx, my)) {
+        if (mtmp->m_ap_type)
+            seemimic(mtmp);
+        pline("%s is caught in the %s!", Monnam(mtmp), str);
+    }
+}
+
+static uchar
+explode_mon_death(struct monst *mtmp, struct monst *mdef, uchar adtyp)
+{
+    if (DEADMONSTER(mtmp)) {
+        int xkflg = ((adtyp == AD_FIRE && completelyburns(mtmp->data))
+                     ? XKILL_NOCORPSE : 0);
+
+        if (!context.mon_moving) {
+            xkilled(mtmp, XKILL_GIVEMSG | xkflg);
+        } else if (mdef && mtmp == mdef) {
+            /* 'mdef' killed self trying to cure being turned
+             * into slime due to some action by the player.
+             * Hero gets the credit (experience) and most of
+             * the blame (possible loss of alignment and/or
+             * luck and/or telepathy depending on mtmp) but
+             * doesn't break pacifism.  xkilled()'s message
+             * would be "you killed <mdef>" so give our own.
+             */
+            if (cansee(mtmp->mx, mtmp->my) || canspotmon(mtmp))
+                pline("%s is %s!", Monnam(mtmp),
+                      xkflg ? "burned completely"
+                            : nonliving(mtmp->data) ? "destroyed"
+                                                    : "killed");
+            xkilled(mtmp, XKILL_NOMSG | XKILL_NOCONDUCT | xkflg);
+        } else {
+            if (xkflg)
+                adtyp = AD_RBRE; /* no corpse */
+            monkilled(mtmp, "", (int) adtyp);
+        }
+    } else if (!context.mon_moving) {
+        /* all affected monsters, even if mdef is set */
+        setmangry(mtmp, TRUE);
+    }
+    return adtyp;
+}
+
+static void
+explode_hero_hurt(int x, int y, int type, char olet, uchar adtyp,
+                  boolean physical_dmg, int damu, int uhurt, boolean do_hallu,
+                  const char *str, char *hallu_buf, boolean generic,
+                  boolean grabbing, coord grabxy)
+{
     if (uhurt) {
         /* give message for any monster-induced explosion
            or player-induced one other than scroll of fire */
@@ -557,22 +616,6 @@ int expltype;
         }
         exercise(A_STR, FALSE);
     }
-
-    if (shopdamage) {
-        pay_for_damage((adtyp == AD_FIRE) ? "burn away"
-                          : (adtyp == AD_COLD) ? "shatter"
-                             : (adtyp == AD_DISN) ? "disintegrate"
-                                : "destroy",
-                       FALSE);
-    }
-
-    /* explosions are noisy */
-    i = dam * dam;
-    if (i < 50)
-        i = 50; /* in case random damage is very small */
-    if (inside_engulfer)
-        i = (i + 3) / 4;
-    wake_nearto(x, y, i);
 }
 
 struct scatter_chain {

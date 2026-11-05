@@ -16,6 +16,10 @@ STATIC_DCL void NDECL(ghost_from_bottle);
 STATIC_DCL boolean
 FDECL(H2Opotion_dip, (struct obj *, struct obj *, BOOLEAN_P, const char *));
 STATIC_DCL short FDECL(mixtype, (struct obj *, struct obj *));
+STATIC_DCL void FDECL(peffect_water_align, (struct obj *));
+STATIC_DCL void FDECL(peffect_sickness, (struct obj *));
+STATIC_DCL int FDECL(dodip_mix, (struct obj *, struct obj *));
+STATIC_DCL int FDECL(dodip_unihorn, (struct obj *, struct obj *, short));
 
 /* force `val' to be within valid range for intrinsic timeout value */
 STATIC_OVL long
@@ -574,6 +578,105 @@ register struct obj *otmp;
     return 1;
 }
 
+/* potion of water, blessed or cursed: effect depends on alignment */
+STATIC_OVL void
+peffect_water_align(struct obj *otmp)
+{
+    unkn++;
+    if (is_undead(youmonst.data) || is_demon(youmonst.data)
+        || u.ualign.type == A_CHAOTIC) {
+        if (otmp->blessed) {
+            pline("This burns like %s!", hliquid("acid"));
+            exercise(A_CON, FALSE);
+            if (u.ulycn >= LOW_PM) {
+                Your("affinity to %s disappears!",
+                     makeplural(pm_name(&mons[u.ulycn])));
+                if (youmonst.data == &mons[u.ulycn])
+                    you_unwere(FALSE);
+                set_ulycn(NON_PM); /* cure lycanthropy */
+            }
+            losehp(Maybe_Half_Phys(d(2, 6)), "potion of holy water",
+                   KILLED_BY_AN);
+        } else if (otmp->cursed) {
+            You_feel("quite proud of yourself.");
+            healup(d(2, 6), 0, 0, 0);
+            if (u.ulycn >= LOW_PM && !Upolyd)
+                you_were();
+            exercise(A_CON, TRUE);
+        }
+    } else {
+        if (otmp->blessed) {
+            You_feel("full of awe.");
+            make_sick(0L, (char *) 0, TRUE, SICK_ALL);
+            exercise(A_WIS, TRUE);
+            exercise(A_CON, TRUE);
+            if (u.ulycn >= LOW_PM)
+                you_unwere(TRUE); /* "Purified" */
+            /* make_confused(0L, TRUE); */
+        } else {
+            if (u.ualign.type == A_LAWFUL) {
+                pline("This burns like %s!", hliquid("acid"));
+                losehp(Maybe_Half_Phys(d(2, 6)), "potion of unholy water",
+                       KILLED_BY_AN);
+            } else
+                You_feel("full of dread.");
+            if (u.ulycn >= LOW_PM && !Upolyd)
+                you_were();
+            exercise(A_CON, FALSE);
+        }
+    }
+}
+
+/* potion of sickness, after the "Yecch!" message */
+STATIC_OVL void
+peffect_sickness(struct obj *otmp)
+{
+    if (otmp->blessed) {
+        pline("(But in fact it was mildly stale %s.)", fruitname(TRUE));
+        if (!Role_if(PM_HEALER)) {
+            /* NB: blessed otmp->fromsink is not possible */
+            losehp(1, "mildly contaminated potion", KILLED_BY_AN);
+        }
+    } else {
+        if (Poison_resistance)
+            pline("(But in fact it was biologically contaminated %s.)",
+                  fruitname(TRUE));
+        if (Role_if(PM_HEALER)) {
+            pline("Fortunately, you have been immunized.");
+        } else {
+            char contaminant[BUFSZ];
+            int typ = rn2(A_MAX);
+
+            Sprintf(contaminant, "%s%s",
+                    (Poison_resistance) ? "mildly " : "",
+                    (otmp->fromsink) ? "contaminated tap water"
+                                     : "contaminated potion");
+            if (!Fixed_abil) {
+                poisontell(typ, FALSE);
+                (void) adjattrib(typ, Poison_resistance ? -1 : -rn1(4, 3),
+                                 1);
+            }
+            if (!Poison_resistance) {
+                if (otmp->fromsink)
+                    losehp(rnd(10) + 5 * !!(otmp->cursed), contaminant,
+                           KILLED_BY);
+                else
+                    losehp(rnd(10) + 5 * !!(otmp->cursed), contaminant,
+                           KILLED_BY_AN);
+            } else {
+                /* rnd loss is so that unblessed poorer than blessed */
+                losehp(1 + rn2(2), contaminant,
+                       (otmp->fromsink) ? KILLED_BY : KILLED_BY_AN);
+            }
+            exercise(A_CON, FALSE);
+        }
+    }
+    if (Hallucination) {
+        You("are shocked back to your senses!");
+        (void) make_hallucinated(0L, FALSE, 0L);
+    }
+}
+
 int
 peffects(otmp)
 register struct obj *otmp;
@@ -635,49 +738,7 @@ register struct obj *otmp;
             newuhs(FALSE);
             break;
         }
-        unkn++;
-        if (is_undead(youmonst.data) || is_demon(youmonst.data)
-            || u.ualign.type == A_CHAOTIC) {
-            if (otmp->blessed) {
-                pline("This burns like %s!", hliquid("acid"));
-                exercise(A_CON, FALSE);
-                if (u.ulycn >= LOW_PM) {
-                    Your("affinity to %s disappears!",
-                         makeplural(pm_name(&mons[u.ulycn])));
-                    if (youmonst.data == &mons[u.ulycn])
-                        you_unwere(FALSE);
-                    set_ulycn(NON_PM); /* cure lycanthropy */
-                }
-                losehp(Maybe_Half_Phys(d(2, 6)), "potion of holy water",
-                       KILLED_BY_AN);
-            } else if (otmp->cursed) {
-                You_feel("quite proud of yourself.");
-                healup(d(2, 6), 0, 0, 0);
-                if (u.ulycn >= LOW_PM && !Upolyd)
-                    you_were();
-                exercise(A_CON, TRUE);
-            }
-        } else {
-            if (otmp->blessed) {
-                You_feel("full of awe.");
-                make_sick(0L, (char *) 0, TRUE, SICK_ALL);
-                exercise(A_WIS, TRUE);
-                exercise(A_CON, TRUE);
-                if (u.ulycn >= LOW_PM)
-                    you_unwere(TRUE); /* "Purified" */
-                /* make_confused(0L, TRUE); */
-            } else {
-                if (u.ualign.type == A_LAWFUL) {
-                    pline("This burns like %s!", hliquid("acid"));
-                    losehp(Maybe_Half_Phys(d(2, 6)), "potion of unholy water",
-                           KILLED_BY_AN);
-                } else
-                    You_feel("full of dread.");
-                if (u.ulycn >= LOW_PM && !Upolyd)
-                    you_were();
-                exercise(A_CON, FALSE);
-            }
-        }
+        peffect_water_align(otmp);
         break;
     case POT_BOOZE:
         unkn++;
@@ -842,50 +903,7 @@ register struct obj *otmp;
         break;
     case POT_SICKNESS:
         pline("Yecch!  This stuff tastes like poison.");
-        if (otmp->blessed) {
-            pline("(But in fact it was mildly stale %s.)", fruitname(TRUE));
-            if (!Role_if(PM_HEALER)) {
-                /* NB: blessed otmp->fromsink is not possible */
-                losehp(1, "mildly contaminated potion", KILLED_BY_AN);
-            }
-        } else {
-            if (Poison_resistance)
-                pline("(But in fact it was biologically contaminated %s.)",
-                      fruitname(TRUE));
-            if (Role_if(PM_HEALER)) {
-                pline("Fortunately, you have been immunized.");
-            } else {
-                char contaminant[BUFSZ];
-                int typ = rn2(A_MAX);
-
-                Sprintf(contaminant, "%s%s",
-                        (Poison_resistance) ? "mildly " : "",
-                        (otmp->fromsink) ? "contaminated tap water"
-                                         : "contaminated potion");
-                if (!Fixed_abil) {
-                    poisontell(typ, FALSE);
-                    (void) adjattrib(typ, Poison_resistance ? -1 : -rn1(4, 3),
-                                     1);
-                }
-                if (!Poison_resistance) {
-                    if (otmp->fromsink)
-                        losehp(rnd(10) + 5 * !!(otmp->cursed), contaminant,
-                               KILLED_BY);
-                    else
-                        losehp(rnd(10) + 5 * !!(otmp->cursed), contaminant,
-                               KILLED_BY_AN);
-                } else {
-                    /* rnd loss is so that unblessed poorer than blessed */
-                    losehp(1 + rn2(2), contaminant,
-                           (otmp->fromsink) ? KILLED_BY : KILLED_BY_AN);
-                }
-                exercise(A_CON, FALSE);
-            }
-        }
-        if (Hallucination) {
-            You("are shocked back to your senses!");
-            (void) make_hallucinated(0L, FALSE, 0L);
-        }
+        peffect_sickness(otmp);
         break;
     case POT_CONFUSION:
         if (!Confusion) {
@@ -1862,13 +1880,184 @@ register struct obj *o1, *o2;
     return STRANGE_OBJECT;
 }
 
+/* mix 'potion' into 'obj', which is a different type of potion; always returns 1 */
+STATIC_OVL int
+dodip_mix(struct obj *obj, struct obj *potion)
+{
+    char qbuf[QBUFSZ];
+    int amt = (int) obj->quan;
+    boolean magic;
+    short mixture;
+
+    mixture = mixtype(obj, potion);
+
+    magic = (mixture != STRANGE_OBJECT) ? oc_get(&objects[mixture])->oc_magic
+        : (oc_get(&objects[obj->otyp])->oc_magic || oc_get(&objects[potion->otyp])->oc_magic);
+    Strcpy(qbuf, "The"); /* assume full stack */
+    if (amt > (magic ? 3 : 7)) {
+        /* trying to dip multiple potions will usually affect only a
+           subset; pick an amount between 3 and 8, inclusive, for magic
+           potion result, between 7 and N for non-magic */
+        if (magic)
+            amt = rnd(min(amt, 8) - (3 - 1)) + (3 - 1); /* 1..6 + 2 */
+        else
+            amt = rnd(amt - (7 - 1)) + (7 - 1); /* 1..(N-6) + 6 */
+
+        if ((long) amt < obj->quan) {
+            obj = splitobj(obj, (long) amt);
+            Sprintf(qbuf, "%ld of the", obj->quan);
+        }
+    }
+    /* [N of] the {obj(s)} mix(es) with [one of] {the potion}... */
+    pline("%s %s %s with %s%s...", qbuf, simpleonames(obj),
+          otense(obj, "mix"), (potion->quan > 1L) ? "one of " : "",
+          thesimpleoname(potion));
+    /* get rid of 'dippee' before potential perm_invent updates */
+    useup(potion); /* now gone */
+    /* Mixing potions is dangerous...
+       KMH, balance patch -- acid is particularly unstable */
+    if (obj->cursed || obj->otyp == POT_ACID || !rn2(10)) {
+        /* it would be better to use up the whole stack in advance
+           of the message, but we can't because we need to keep it
+           around for potionbreathe() [and we can't set obj->in_use
+           to 'amt' because that's not implemented] */
+        obj->in_use = 1;
+        pline("%sThey explode!", !Deaf ? "BOOM!  " : "");
+        wake_nearto(u.ux, u.uy, (BOLT_LIM + 1) * (BOLT_LIM + 1));
+        exercise(A_STR, FALSE);
+        if (!breathless(youmonst.data) || haseyes(youmonst.data))
+            potionbreathe(obj);
+        useupall(obj);
+        losehp(amt + rnd(9), /* not physical damage */
+               "alchemic blast", KILLED_BY_AN);
+        return 1;
+    }
+
+    obj->blessed = obj->cursed = obj->bknown = 0;
+    if (Blind || Hallucination)
+        obj->dknown = 0;
+
+    if (mixture != STRANGE_OBJECT) {
+        obj->otyp = mixture;
+    } else {
+        struct obj *otmp;
+
+        switch (obj->odiluted ? 1 : rnd(8)) {
+        case 1:
+            obj->otyp = POT_WATER;
+            break;
+        case 2:
+        case 3:
+            obj->otyp = POT_SICKNESS;
+            break;
+        case 4:
+            otmp = mkobj(POTION_CLASS, FALSE);
+            obj->otyp = otmp->otyp;
+            obfree(otmp, (struct obj *) 0);
+            break;
+        default:
+            useupall(obj);
+            pline_The("mixture %sevaporates.",
+                      !Blind ? "glows brightly and " : "");
+            return 1;
+        }
+    }
+    obj->odiluted = (obj->otyp != POT_WATER);
+
+    if (obj->otyp == POT_WATER && !Hallucination) {
+        pline_The("mixture bubbles%s.", Blind ? "" : ", then clears");
+    } else if (!Blind) {
+        pline_The("mixture looks %s.",
+                  hcolor(OBJ_DESCR(*oc_get(&objects[obj->otyp]))));
+    }
+
+    /* this is required when 'obj' was split off from a bigger stack,
+       so that 'obj' will now be assigned its own inventory slot;
+       it has a side-effect of merging 'obj' into another compatible
+       stack if there is one, so we do it even when no split has
+       been made in order to get the merge result for both cases;
+       as a consequence, mixing while Fumbling drops the mixture */
+    freeinv(obj);
+    (void) hold_another_object(obj, "You drop %s!", doname(obj),
+                               (const char *) 0);
+    return 1;
+}
+
+/* dip a unicorn horn or amethyst into a potion it can cure; always returns 1 */
+STATIC_OVL int
+dodip_unihorn(struct obj *obj, struct obj *potion, short mixture)
+{
+    struct obj *singlepotion;
+    char oldbuf[BUFSZ], newbuf[BUFSZ];
+    short old_otyp = potion->otyp;
+    boolean old_dknown = FALSE;
+    boolean more_than_one = potion->quan > 1L;
+
+    oldbuf[0] = '\0';
+    if (potion->dknown) {
+        old_dknown = TRUE;
+        Sprintf(oldbuf, "%s ", hcolor(OBJ_DESCR(*oc_get(&objects[potion->otyp]))));
+    }
+    /* with multiple merged potions, split off one and
+       just clear it */
+    if (potion->quan > 1L) {
+        singlepotion = splitobj(potion, 1L);
+    } else
+        singlepotion = potion;
+
+    costly_alteration(singlepotion, COST_NUTRLZ);
+    singlepotion->otyp = mixture;
+    singlepotion->blessed = 0;
+    if (mixture == POT_WATER)
+        singlepotion->cursed = singlepotion->odiluted = 0;
+    else
+        singlepotion->cursed = obj->cursed; /* odiluted left as-is */
+    singlepotion->bknown = FALSE;
+    if (Blind) {
+        singlepotion->dknown = FALSE;
+    } else {
+        singlepotion->dknown = !Hallucination;
+        *newbuf = '\0';
+        if (mixture == POT_WATER && singlepotion->dknown)
+            Sprintf(newbuf, "clears");
+        else if (!Blind)
+            Sprintf(newbuf, "turns %s",
+                    hcolor(OBJ_DESCR(*oc_get(&objects[mixture]))));
+        if (*newbuf)
+            pline_The("%spotion%s %s.", oldbuf,
+                      more_than_one ? " that you dipped into" : "",
+                      newbuf);
+        else
+            pline("Something happens.");
+
+        if (old_dknown
+            && !oc_get(&objects[old_otyp])->oc_name_known
+            && !oc_get(&objects[old_otyp])->oc_uname) {
+            struct obj fakeobj;
+
+            fakeobj = zeroobj;
+            fakeobj.dknown = 1;
+            fakeobj.otyp = old_otyp;
+            fakeobj.oclass = POTION_CLASS;
+            docall(&fakeobj);
+        }
+    }
+    obj_extract_self(singlepotion);
+    singlepotion = hold_another_object(singlepotion,
+                                       "You juggle and drop %s!",
+                                       doname(singlepotion),
+                                       (const char *) 0);
+    nhUse(singlepotion);
+    update_inventory();
+    return 1;
+}
+
 /* #dip command */
 int
 dodip()
 {
     static const char Dip_[] = "Dip ";
     register struct obj *potion, *obj;
-    struct obj *singlepotion;
     uchar here;
     char allowall[2];
     short mixture;
@@ -1982,101 +2171,7 @@ dodip()
         potion->in_use = FALSE; /* didn't go poof */
         return 1;
     } else if (obj->oclass == POTION_CLASS && obj->otyp != potion->otyp) {
-        int amt = (int) obj->quan;
-        boolean magic;
-
-        mixture = mixtype(obj, potion);
-
-        magic = (mixture != STRANGE_OBJECT) ? oc_get(&objects[mixture])->oc_magic
-            : (oc_get(&objects[obj->otyp])->oc_magic || oc_get(&objects[potion->otyp])->oc_magic);
-        Strcpy(qbuf, "The"); /* assume full stack */
-        if (amt > (magic ? 3 : 7)) {
-            /* trying to dip multiple potions will usually affect only a
-               subset; pick an amount between 3 and 8, inclusive, for magic
-               potion result, between 7 and N for non-magic */
-            if (magic)
-                amt = rnd(min(amt, 8) - (3 - 1)) + (3 - 1); /* 1..6 + 2 */
-            else
-                amt = rnd(amt - (7 - 1)) + (7 - 1); /* 1..(N-6) + 6 */
-
-            if ((long) amt < obj->quan) {
-                obj = splitobj(obj, (long) amt);
-                Sprintf(qbuf, "%ld of the", obj->quan);
-            }
-        }
-        /* [N of] the {obj(s)} mix(es) with [one of] {the potion}... */
-        pline("%s %s %s with %s%s...", qbuf, simpleonames(obj),
-              otense(obj, "mix"), (potion->quan > 1L) ? "one of " : "",
-              thesimpleoname(potion));
-        /* get rid of 'dippee' before potential perm_invent updates */
-        useup(potion); /* now gone */
-        /* Mixing potions is dangerous...
-           KMH, balance patch -- acid is particularly unstable */
-        if (obj->cursed || obj->otyp == POT_ACID || !rn2(10)) {
-            /* it would be better to use up the whole stack in advance
-               of the message, but we can't because we need to keep it
-               around for potionbreathe() [and we can't set obj->in_use
-               to 'amt' because that's not implemented] */
-            obj->in_use = 1;
-            pline("%sThey explode!", !Deaf ? "BOOM!  " : "");
-            wake_nearto(u.ux, u.uy, (BOLT_LIM + 1) * (BOLT_LIM + 1));
-            exercise(A_STR, FALSE);
-            if (!breathless(youmonst.data) || haseyes(youmonst.data))
-                potionbreathe(obj);
-            useupall(obj);
-            losehp(amt + rnd(9), /* not physical damage */
-                   "alchemic blast", KILLED_BY_AN);
-            return 1;
-        }
-
-        obj->blessed = obj->cursed = obj->bknown = 0;
-        if (Blind || Hallucination)
-            obj->dknown = 0;
-
-        if (mixture != STRANGE_OBJECT) {
-            obj->otyp = mixture;
-        } else {
-            struct obj *otmp;
-
-            switch (obj->odiluted ? 1 : rnd(8)) {
-            case 1:
-                obj->otyp = POT_WATER;
-                break;
-            case 2:
-            case 3:
-                obj->otyp = POT_SICKNESS;
-                break;
-            case 4:
-                otmp = mkobj(POTION_CLASS, FALSE);
-                obj->otyp = otmp->otyp;
-                obfree(otmp, (struct obj *) 0);
-                break;
-            default:
-                useupall(obj);
-                pline_The("mixture %sevaporates.",
-                          !Blind ? "glows brightly and " : "");
-                return 1;
-            }
-        }
-        obj->odiluted = (obj->otyp != POT_WATER);
-
-        if (obj->otyp == POT_WATER && !Hallucination) {
-            pline_The("mixture bubbles%s.", Blind ? "" : ", then clears");
-        } else if (!Blind) {
-            pline_The("mixture looks %s.",
-                      hcolor(OBJ_DESCR(*oc_get(&objects[obj->otyp]))));
-        }
-
-        /* this is required when 'obj' was split off from a bigger stack,
-           so that 'obj' will now be assigned its own inventory slot;
-           it has a side-effect of merging 'obj' into another compatible
-           stack if there is one, so we do it even when no split has
-           been made in order to get the merge result for both cases;
-           as a consequence, mixing while Fumbling drops the mixture */
-        freeinv(obj);
-        (void) hold_another_object(obj, "You drop %s!", doname(obj),
-                                   (const char *) 0);
-        return 1;
+        return dodip_mix(obj, potion);
     }
 
     if (potion->otyp == POT_ACID && obj->otyp == CORPSE
@@ -2207,70 +2302,8 @@ dodip()
 
     potion->in_use = FALSE; /* didn't go poof */
     if ((obj->otyp == UNICORN_HORN || obj->otyp == AMETHYST)
-        && (mixture = mixtype(obj, potion)) != STRANGE_OBJECT) {
-        char oldbuf[BUFSZ], newbuf[BUFSZ];
-        short old_otyp = potion->otyp;
-        boolean old_dknown = FALSE;
-        boolean more_than_one = potion->quan > 1L;
-
-        oldbuf[0] = '\0';
-        if (potion->dknown) {
-            old_dknown = TRUE;
-            Sprintf(oldbuf, "%s ", hcolor(OBJ_DESCR(*oc_get(&objects[potion->otyp]))));
-        }
-        /* with multiple merged potions, split off one and
-           just clear it */
-        if (potion->quan > 1L) {
-            singlepotion = splitobj(potion, 1L);
-        } else
-            singlepotion = potion;
-
-        costly_alteration(singlepotion, COST_NUTRLZ);
-        singlepotion->otyp = mixture;
-        singlepotion->blessed = 0;
-        if (mixture == POT_WATER)
-            singlepotion->cursed = singlepotion->odiluted = 0;
-        else
-            singlepotion->cursed = obj->cursed; /* odiluted left as-is */
-        singlepotion->bknown = FALSE;
-        if (Blind) {
-            singlepotion->dknown = FALSE;
-        } else {
-            singlepotion->dknown = !Hallucination;
-            *newbuf = '\0';
-            if (mixture == POT_WATER && singlepotion->dknown)
-                Sprintf(newbuf, "clears");
-            else if (!Blind)
-                Sprintf(newbuf, "turns %s",
-                        hcolor(OBJ_DESCR(*oc_get(&objects[mixture]))));
-            if (*newbuf)
-                pline_The("%spotion%s %s.", oldbuf,
-                          more_than_one ? " that you dipped into" : "",
-                          newbuf);
-            else
-                pline("Something happens.");
-
-            if (old_dknown
-                && !oc_get(&objects[old_otyp])->oc_name_known
-                && !oc_get(&objects[old_otyp])->oc_uname) {
-                struct obj fakeobj;
-
-                fakeobj = zeroobj;
-                fakeobj.dknown = 1;
-                fakeobj.otyp = old_otyp;
-                fakeobj.oclass = POTION_CLASS;
-                docall(&fakeobj);
-            }
-        }
-        obj_extract_self(singlepotion);
-        singlepotion = hold_another_object(singlepotion,
-                                           "You juggle and drop %s!",
-                                           doname(singlepotion),
-                                           (const char *) 0);
-        nhUse(singlepotion);
-        update_inventory();
-        return 1;
-    }
+        && (mixture = mixtype(obj, potion)) != STRANGE_OBJECT)
+        return dodip_unihorn(obj, potion, mixture);
 
     pline("Interesting...");
     return 1;

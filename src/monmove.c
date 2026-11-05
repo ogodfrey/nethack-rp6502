@@ -681,7 +681,21 @@ struct mmove_state {
     boolean likegold, likegems, likeobjs, likemagic, likerock, uses_items,
             conceals;
 };
+
+#define SQSRCHRADIUS 5
+
+struct msearch {
+    xchar gx, gy;
+    int appr;
+    boolean likegold, likegems, likeobjs, likemagic, likerock, uses_items,
+            conceals;
+};
 STATIC_DCL int FDECL(m_move_post, (struct mmove_state *));
+STATIC_DCL int FDECL(m_special_move, (struct monst *, int, struct permonst *, schar *));
+STATIC_DCL long FDECL(m_move_flags, (struct monst *, struct permonst *, boolean, boolean, boolean, boolean));
+STATIC_DCL void FDECL(m_choose_step, (struct monst *, struct permonst *, long *, long, xchar, xchar, int, xchar *, xchar *, int *, schar *));
+STATIC_DCL int FDECL(m_attack_spot, (struct monst *, xchar, xchar, long));
+STATIC_DCL int FDECL(m_search_items, (struct monst *, struct permonst *, int, int, struct msearch *));
 
 boolean
 itsstuck(mtmp)
@@ -770,6 +784,393 @@ xchar nix,niy;
     return FALSE;
 }
 
+/* special movement for pets, shopkeepers, guards, priests, covetous
+ * monsters, and tengu; returns 2 if mtmp died, 1 to go to the post-move
+ * code with *mmoved set, or 0 for normal movement */
+STATIC_OVL int
+m_special_move(mtmp, after, ptr, mmoved)
+struct monst *mtmp;
+int after;
+struct permonst *ptr;
+schar *mmoved;
+{
+    /* my dog gets special treatment */
+    if (mtmp->mtame) {
+        *mmoved = dog_move(mtmp, after);
+        return 1;
+    }
+
+    /* likewise for shopkeeper */
+    if (mtmp->isshk) {
+        *mmoved = shk_move(mtmp);
+        if (*mmoved == -2)
+            return 2;
+        if (*mmoved >= 0)
+            return 1;
+        *mmoved = 0; /* follow player outside shop */
+    }
+
+    /* and for the guard */
+    if (mtmp->isgd) {
+        *mmoved = gd_move(mtmp);
+        if (*mmoved == -2)
+            return 2;
+        if (*mmoved >= 0)
+            return 1;
+        *mmoved = 0;
+    }
+
+    /* and the acquisitive monsters get special treatment */
+    if (is_covetous(ptr)) {
+        xchar tx = STRAT_GOALX(mtmp->mstrategy),
+              ty = STRAT_GOALY(mtmp->mstrategy);
+        struct monst *intruder = m_at(tx, ty);
+        /*
+         * if there's a monster on the object or in possession of it,
+         * attack it.
+         */
+        if ((dist2(mtmp->mx, mtmp->my, tx, ty) < 2) && intruder
+            && (intruder != mtmp)) {
+            notonhead = (intruder->mx != tx || intruder->my != ty);
+            if (mattackm(mtmp, intruder) == 2)
+                return 2;
+            *mmoved = 1;
+        } else
+            *mmoved = 0;
+        return 1;
+    }
+
+    /* and for the priest */
+    if (mtmp->ispriest) {
+        *mmoved = pri_move(mtmp);
+        if (*mmoved == -2)
+            return 2;
+        if (*mmoved >= 0)
+            return 1;
+        *mmoved = 0;
+    }
+
+#ifdef MAIL
+    if (ptr == &mons[PM_MAIL_DAEMON]) {
+        if (!Deaf && canseemon(mtmp))
+            verbalize("I'm late!");
+        mongone(mtmp);
+        return 2;
+    }
+#endif
+
+    /* teleport if that lies in our nature */
+    if (ptr == &mons[PM_TENGU] && !rn2(5) && !mtmp->mcan
+        && !tele_restrict(mtmp)) {
+        if (mtmp->mhp < 7 || mtmp->mpeaceful || rn2(2))
+            (void) rloc(mtmp, TRUE);
+        else
+            mnexto(mtmp);
+        *mmoved = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* compute the movement restriction flags for mfndpos() */
+STATIC_OVL long
+m_move_flags(mtmp, ptr, can_tunnel, can_open, can_unlock, doorbuster)
+struct monst *mtmp;
+struct permonst *ptr;
+boolean can_tunnel, can_open, can_unlock, doorbuster;
+{
+    long flag = 0L;
+
+    if (mtmp->mpeaceful && (!Conflict || resist(mtmp, RING_CLASS, 0, 0)))
+        flag |= (ALLOW_SANCT | ALLOW_SSM);
+    else
+        flag |= ALLOW_U;
+    if (is_minion(ptr) || is_rider(ptr))
+        flag |= ALLOW_SANCT;
+    /* unicorn may not be able to avoid hero on a noteleport level */
+    if (is_unicorn(ptr) && !level.flags.noteleport)
+        flag |= NOTONL;
+    if (passes_walls(ptr))
+        flag |= (ALLOW_WALL | ALLOW_ROCK);
+    if (passes_bars(ptr))
+        flag |= ALLOW_BARS;
+    if (can_tunnel)
+        flag |= ALLOW_DIG;
+    if (is_human(ptr) || ptr == &mons[PM_MINOTAUR])
+        flag |= ALLOW_SSM;
+    if ((is_undead(ptr) && pm_get(ptr)->mlet != S_GHOST) || is_vampshifter(mtmp))
+        flag |= NOGARLIC;
+    if (throws_rocks(ptr))
+        flag |= ALLOW_ROCK;
+    if (can_open)
+        flag |= OPENDOOR;
+    if (can_unlock)
+        flag |= UNLOCKDOOR;
+    if (doorbuster)
+        flag |= BUSTDOOR;
+    return flag;
+}
+
+/* pick the adjacent spot to move to from the candidates in poss[];
+ * sets *nix, *niy, *chi (index into info[]) and *mmoved */
+STATIC_OVL void
+m_choose_step(mtmp, ptr, info, flag, gx, gy, appr, nix, niy, chi, mmoved)
+struct monst *mtmp;
+struct permonst *ptr;
+long *info;
+long flag;
+xchar gx, gy;
+int appr;
+xchar *nix, *niy;
+int *chi;
+schar *mmoved;
+{
+    register int i, j, nx, ny, nearer;
+    int jcnt, cnt;
+    int ndist, nidist;
+    register coord *mtrk;
+    coord poss[9];
+    xchar chcnt;
+    boolean avoid = FALSE;
+    boolean better_with_displacing;
+
+    cnt = mfndpos(mtmp, poss, info, flag);
+    chcnt = 0;
+    jcnt = min(MTSZ, cnt - 1);
+    *chi = -1;
+    nidist = dist2(*nix, *niy, gx, gy);
+    /* allow monsters be shortsighted on some levels for balance */
+    if (!mtmp->mpeaceful && level.flags.shortsighted
+        && nidist > (couldsee(*nix, *niy) ? 144 : 36) && appr == 1)
+        appr = 0;
+    if (is_unicorn(ptr) && level.flags.noteleport) {
+        /* on noteleport levels, perhaps we cannot avoid hero */
+        for (i = 0; i < cnt; i++)
+            if (!(info[i] & NOTONL))
+                avoid = TRUE;
+    }
+    better_with_displacing =
+        should_displace(mtmp, poss, info, cnt, gx, gy);
+    for (i = 0; i < cnt; i++) {
+        if (avoid && (info[i] & NOTONL))
+            continue;
+        nx = poss[i].x;
+        ny = poss[i].y;
+
+        if (MON_AT(nx, ny) && (info[i] & ALLOW_MDISP)
+            && !(info[i] & ALLOW_M) && !better_with_displacing)
+            continue;
+        if (appr != 0) {
+            mtrk = &mtmp->mtrack[0];
+            for (j = 0; j < jcnt; mtrk++, j++)
+                if (nx == mtrk->x && ny == mtrk->y)
+                    if (rn2(4 * (cnt - j)))
+                        goto nxti;
+        }
+
+        nearer = ((ndist = dist2(nx, ny, gx, gy)) < nidist);
+
+        if ((appr == 1 && nearer) || (appr == -1 && !nearer)
+            || (!appr && !rn2(++chcnt)) || !*mmoved) {
+            *nix = nx;
+            *niy = ny;
+            nidist = ndist;
+            *chi = i;
+            *mmoved = 1;
+        }
+ nxti:
+        ;
+    }
+}
+
+/* monster at the chosen spot: attack it or displace it; returns the
+ * m_move() return value, or -1 if there is no such monster */
+STATIC_OVL int
+m_attack_spot(mtmp, nix, niy, inf)
+struct monst *mtmp;
+xchar nix, niy;
+long inf;
+{
+    /* The monster may attack another based on 1 of 2 conditions:
+     * 1 - It may be confused.
+     * 2 - It may mistake the monster for your (displaced) image.
+     * Pets get taken care of above and shouldn't reach this code.
+     * Conflict gets handled even farther away (movemon()).
+     */
+    if ((inf & ALLOW_M) || (nix == mtmp->mux && niy == mtmp->muy)) {
+        struct monst *mtmp2;
+        int mstatus;
+
+        mtmp2 = m_at(nix, niy);
+
+        notonhead = mtmp2 && (nix != mtmp2->mx || niy != mtmp2->my);
+        /* note: mstatus returns 0 if mtmp2 is nonexistent */
+        mstatus = mattackm(mtmp, mtmp2);
+
+        if (mstatus & MM_AGR_DIED) /* aggressor died */
+            return 2;
+
+        if ((mstatus & MM_HIT) && !(mstatus & MM_DEF_DIED) && rn2(4)
+            && mtmp2->movement >= NORMAL_SPEED) {
+            mtmp2->movement -= NORMAL_SPEED;
+            notonhead = 0;
+            mstatus = mattackm(mtmp2, mtmp); /* return attack */
+            if (mstatus & MM_DEF_DIED)
+                return 2;
+        }
+        return 3;
+    }
+
+    if ((inf & ALLOW_MDISP)) {
+        struct monst *mtmp2;
+        int mstatus;
+
+        mtmp2 = m_at(nix, niy);
+        mstatus = mdisplacem(mtmp, mtmp2, FALSE);
+        if ((mstatus & MM_AGR_DIED) || (mstatus & MM_DEF_DIED))
+            return 2;
+        if (mstatus & MM_HIT)
+            return 1;
+        return 3;
+    }
+    return -1;
+}
+
+/* look for nearby objects the monster would like to pick up and adjust the
+ * approach target; returns 1 if the monster is already standing on one
+ * (caller goes to postmov with mmoved = 3) */
+STATIC_OVL int
+m_search_items(mtmp, ptr, omx, omy, sp)
+struct monst *mtmp;
+struct permonst *ptr;
+int omx, omy;
+struct msearch *sp;
+{
+    register int minr = SQSRCHRADIUS; /* not too far away */
+    register struct obj *otmp;
+    register int xx, yy;
+    int oomx, oomy, lmx, lmy;
+    struct monst *mtoo;
+    xchar gx = sp->gx, gy = sp->gy;
+    int appr = sp->appr;
+    boolean likegold = sp->likegold, likegems = sp->likegems,
+            likeobjs = sp->likeobjs, likemagic = sp->likemagic,
+            likerock = sp->likerock, uses_items = sp->uses_items,
+            conceals = sp->conceals;
+    int ret = 0;
+
+    /* cut down the search radius if it thinks character is closer. */
+    if (distmin(mtmp->mux, mtmp->muy, omx, omy) < SQSRCHRADIUS
+        && !mtmp->mpeaceful)
+        minr--;
+    /* guards shouldn't get too distracted */
+    if (!mtmp->mpeaceful && is_mercenary(ptr))
+        minr = 1;
+
+    if ((likegold || likegems || likeobjs || likemagic || likerock
+         || conceals) && (!*in_rooms(omx, omy, SHOPBASE)
+                          || (!rn2(25) && !mtmp->isshk))) {
+ look_for_obj:
+        oomx = min(COLNO - 1, omx + minr);
+        oomy = min(ROWNO - 1, omy + minr);
+        lmx = max(1, omx - minr);
+        lmy = max(0, omy - minr);
+        for (otmp = fobj; otmp; otmp = otmp->nobj) {
+            /* monsters may pick rocks up, but won't go out of their way
+               to grab them; this might hamper sling wielders, but it cuts
+               down on move overhead by filtering out most common item */
+            if (otmp->otyp == ROCK)
+                continue;
+            xx = otmp->ox;
+            yy = otmp->oy;
+            /* Nymphs take everything.  Most other creatures should not
+             * pick up corpses except as a special case like in
+             * searches_for_item().  We need to do this check in
+             * mpickstuff() as well.
+             */
+            if (xx >= lmx && xx <= oomx && yy >= lmy && yy <= oomy) {
+                /* don't get stuck circling around object that's
+                   underneath an immobile or hidden monster;
+                   paralysis victims excluded */
+                if ((mtoo = m_at(xx, yy)) != 0
+                    && (mtoo->msleeping || mtoo->mundetected
+                        || (mtoo->mappearance && !mtoo->iswiz)
+                        || !pm_get(mtoo->data)->mmove))
+                    continue;
+                /* the mfndpos() test for whether to allow a move to a
+                   water location accepts flyers, but they can't reach
+                   underwater objects, so being able to move to a spot
+                   is insufficient for deciding whether to do so */
+                if ((is_pool(xx, yy) && !is_swimmer(ptr))
+                    || (is_lava(xx, yy) && !likes_lava(ptr)))
+                    continue;
+
+                if (((likegold && otmp->oclass == COIN_CLASS)
+                     || (likeobjs && index(practical, otmp->oclass)
+                         && (otmp->otyp != CORPSE
+                             || (pm_get(ptr)->mlet == S_NYMPH
+                                 && !is_rider(&mons[otmp->corpsenm]))))
+                     || (likemagic && index(magical, otmp->oclass))
+                     || (uses_items && searches_for_item(mtmp, otmp))
+                     || (likerock && otmp->otyp == BOULDER)
+                     || (likegems && otmp->oclass == GEM_CLASS
+                         && oc_get(&objects[otmp->otyp])->oc_material != MINERAL)
+                     || (conceals && !cansee(otmp->ox, otmp->oy))
+                     || (ptr == &mons[PM_GELATINOUS_CUBE]
+                         && !index(indigestion, otmp->oclass)
+                         && !(otmp->otyp == CORPSE
+                              && touch_petrifies(&mons[otmp->corpsenm]))))
+                    && touch_artifact(otmp, mtmp)) {
+                    if (can_carry(mtmp, otmp) > 0
+                        && (throws_rocks(ptr) || !sobj_at(BOULDER, xx, yy))
+                        && (!is_unicorn(ptr)
+                            || oc_get(&objects[otmp->otyp])->oc_material == GEMSTONE)
+                        /* Don't get stuck circling an Elbereth */
+                        && !onscary(xx, yy, mtmp)) {
+                        minr = distmin(omx, omy, xx, yy);
+                        oomx = min(COLNO - 1, omx + minr);
+                        oomy = min(ROWNO - 1, omy + minr);
+                        lmx = max(1, omx - minr);
+                        lmy = max(0, omy - minr);
+                        gx = otmp->ox;
+                        gy = otmp->oy;
+                        if (gx == omx && gy == omy) {
+                            ret = 1;
+                            goto done;
+                        }
+                    }
+                }
+            }
+        }
+    } else if (likegold) {
+        /* don't try to pick up anything else, but use the same loop */
+        uses_items = 0;
+        likegems = likeobjs = likemagic = likerock = conceals = 0;
+        goto look_for_obj;
+    }
+
+    if (minr < SQSRCHRADIUS && appr == -1) {
+        if (distmin(omx, omy, mtmp->mux, mtmp->muy) <= 3) {
+            gx = mtmp->mux;
+            gy = mtmp->muy;
+        } else
+            appr = 1;
+    }
+
+ done:
+    sp->gx = gx;
+    sp->gy = gy;
+    sp->appr = appr;
+    sp->likegold = likegold;
+    sp->likegems = likegems;
+    sp->likeobjs = likeobjs;
+    sp->likemagic = likemagic;
+    sp->likerock = likerock;
+    sp->uses_items = uses_items;
+    sp->conceals = conceals;
+    return ret;
+}
+
 /* Return values:
  * 0: did not move, but can still attack and do other stuff.
  * 1: moved, possibly can attack.
@@ -782,22 +1183,19 @@ register struct monst *mtmp;
 register int after;
 {
     register int appr;
-    xchar gx, gy, nix, niy, chcnt;
+    xchar gx, gy, nix, niy;
     int chi; /* could be schar except for stupid Sun-2 compiler */
     boolean likegold = 0, likegems = 0, likeobjs = 0, likemagic = 0,
             conceals = 0;
     boolean likerock = 0, can_tunnel = 0;
     boolean can_open = 0, can_unlock = 0, doorbuster = 0;
     boolean uses_items = 0, setlikes = 0;
-    boolean avoid = FALSE;
-    boolean better_with_displacing = FALSE;
     boolean sawmon = canspotmon(mtmp); /* before it moved */
     struct permonst *ptr;
-    struct monst *mtoo;
     schar mmoved = 0; /* not strictly nec.: chi >= 0 will do */
     long info[9];
-    long flag;
     int omx = mtmp->mx, omy = mtmp->my;
+    int special;
 
     if (mtmp->mtrapped) {
         int i = mintrap(mtmp);
@@ -833,81 +1231,11 @@ register int after;
     doorbuster = is_giant(ptr);
     if (mtmp->wormno)
         goto not_special;
-    /* my dog gets special treatment */
-    if (mtmp->mtame) {
-        mmoved = dog_move(mtmp, after);
-        goto postmov;
-    }
-
-    /* likewise for shopkeeper */
-    if (mtmp->isshk) {
-        mmoved = shk_move(mtmp);
-        if (mmoved == -2)
-            return 2;
-        if (mmoved >= 0)
-            goto postmov;
-        mmoved = 0; /* follow player outside shop */
-    }
-
-    /* and for the guard */
-    if (mtmp->isgd) {
-        mmoved = gd_move(mtmp);
-        if (mmoved == -2)
-            return 2;
-        if (mmoved >= 0)
-            goto postmov;
-        mmoved = 0;
-    }
-
-    /* and the acquisitive monsters get special treatment */
-    if (is_covetous(ptr)) {
-        xchar tx = STRAT_GOALX(mtmp->mstrategy),
-              ty = STRAT_GOALY(mtmp->mstrategy);
-        struct monst *intruder = m_at(tx, ty);
-        /*
-         * if there's a monster on the object or in possession of it,
-         * attack it.
-         */
-        if ((dist2(mtmp->mx, mtmp->my, tx, ty) < 2) && intruder
-            && (intruder != mtmp)) {
-            notonhead = (intruder->mx != tx || intruder->my != ty);
-            if (mattackm(mtmp, intruder) == 2)
-                return 2;
-            mmoved = 1;
-        } else
-            mmoved = 0;
-        goto postmov;
-    }
-
-    /* and for the priest */
-    if (mtmp->ispriest) {
-        mmoved = pri_move(mtmp);
-        if (mmoved == -2)
-            return 2;
-        if (mmoved >= 0)
-            goto postmov;
-        mmoved = 0;
-    }
-
-#ifdef MAIL
-    if (ptr == &mons[PM_MAIL_DAEMON]) {
-        if (!Deaf && canseemon(mtmp))
-            verbalize("I'm late!");
-        mongone(mtmp);
+    special = m_special_move(mtmp, after, ptr, &mmoved);
+    if (special == 2)
         return 2;
-    }
-#endif
-
-    /* teleport if that lies in our nature */
-    if (ptr == &mons[PM_TENGU] && !rn2(5) && !mtmp->mcan
-        && !tele_restrict(mtmp)) {
-        if (mtmp->mhp < 7 || mtmp->mpeaceful || rn2(2))
-            (void) rloc(mtmp, TRUE);
-        else
-            mnexto(mtmp);
-        mmoved = 1;
+    if (special == 1)
         goto postmov;
-    }
  not_special:
     if (u.uswallow && !mtmp->mflee && u.ustuck != mtmp)
         return 1;
@@ -975,110 +1303,34 @@ register int after;
         }
     }
 
-#define SQSRCHRADIUS 5
-
     {
-        register int minr = SQSRCHRADIUS; /* not too far away */
-        register struct obj *otmp;
-        register int xx, yy;
-        int oomx, oomy, lmx, lmy;
+        struct msearch sr;
+        int found;
 
-        /* cut down the search radius if it thinks character is closer. */
-        if (distmin(mtmp->mux, mtmp->muy, omx, omy) < SQSRCHRADIUS
-            && !mtmp->mpeaceful)
-            minr--;
-        /* guards shouldn't get too distracted */
-        if (!mtmp->mpeaceful && is_mercenary(ptr))
-            minr = 1;
-
-        if ((likegold || likegems || likeobjs || likemagic || likerock
-             || conceals) && (!*in_rooms(omx, omy, SHOPBASE)
-                              || (!rn2(25) && !mtmp->isshk))) {
- look_for_obj:
-            oomx = min(COLNO - 1, omx + minr);
-            oomy = min(ROWNO - 1, omy + minr);
-            lmx = max(1, omx - minr);
-            lmy = max(0, omy - minr);
-            for (otmp = fobj; otmp; otmp = otmp->nobj) {
-                /* monsters may pick rocks up, but won't go out of their way
-                   to grab them; this might hamper sling wielders, but it cuts
-                   down on move overhead by filtering out most common item */
-                if (otmp->otyp == ROCK)
-                    continue;
-                xx = otmp->ox;
-                yy = otmp->oy;
-                /* Nymphs take everything.  Most other creatures should not
-                 * pick up corpses except as a special case like in
-                 * searches_for_item().  We need to do this check in
-                 * mpickstuff() as well.
-                 */
-                if (xx >= lmx && xx <= oomx && yy >= lmy && yy <= oomy) {
-                    /* don't get stuck circling around object that's
-                       underneath an immobile or hidden monster;
-                       paralysis victims excluded */
-                    if ((mtoo = m_at(xx, yy)) != 0
-                        && (mtoo->msleeping || mtoo->mundetected
-                            || (mtoo->mappearance && !mtoo->iswiz)
-                            || !pm_get(mtoo->data)->mmove))
-                        continue;
-                    /* the mfndpos() test for whether to allow a move to a
-                       water location accepts flyers, but they can't reach
-                       underwater objects, so being able to move to a spot
-                       is insufficient for deciding whether to do so */
-                    if ((is_pool(xx, yy) && !is_swimmer(ptr))
-                        || (is_lava(xx, yy) && !likes_lava(ptr)))
-                        continue;
-
-                    if (((likegold && otmp->oclass == COIN_CLASS)
-                         || (likeobjs && index(practical, otmp->oclass)
-                             && (otmp->otyp != CORPSE
-                                 || (pm_get(ptr)->mlet == S_NYMPH
-                                     && !is_rider(&mons[otmp->corpsenm]))))
-                         || (likemagic && index(magical, otmp->oclass))
-                         || (uses_items && searches_for_item(mtmp, otmp))
-                         || (likerock && otmp->otyp == BOULDER)
-                         || (likegems && otmp->oclass == GEM_CLASS
-                             && oc_get(&objects[otmp->otyp])->oc_material != MINERAL)
-                         || (conceals && !cansee(otmp->ox, otmp->oy))
-                         || (ptr == &mons[PM_GELATINOUS_CUBE]
-                             && !index(indigestion, otmp->oclass)
-                             && !(otmp->otyp == CORPSE
-                                  && touch_petrifies(&mons[otmp->corpsenm]))))
-                        && touch_artifact(otmp, mtmp)) {
-                        if (can_carry(mtmp, otmp) > 0
-                            && (throws_rocks(ptr) || !sobj_at(BOULDER, xx, yy))
-                            && (!is_unicorn(ptr)
-                                || oc_get(&objects[otmp->otyp])->oc_material == GEMSTONE)
-                            /* Don't get stuck circling an Elbereth */
-                            && !onscary(xx, yy, mtmp)) {
-                            minr = distmin(omx, omy, xx, yy);
-                            oomx = min(COLNO - 1, omx + minr);
-                            oomy = min(ROWNO - 1, omy + minr);
-                            lmx = max(1, omx - minr);
-                            lmy = max(0, omy - minr);
-                            gx = otmp->ox;
-                            gy = otmp->oy;
-                            if (gx == omx && gy == omy) {
-                                mmoved = 3; /* actually unnecessary */
-                                goto postmov;
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (likegold) {
-            /* don't try to pick up anything else, but use the same loop */
-            uses_items = 0;
-            likegems = likeobjs = likemagic = likerock = conceals = 0;
-            goto look_for_obj;
-        }
-
-        if (minr < SQSRCHRADIUS && appr == -1) {
-            if (distmin(omx, omy, mtmp->mux, mtmp->muy) <= 3) {
-                gx = mtmp->mux;
-                gy = mtmp->muy;
-            } else
-                appr = 1;
+        sr.gx = gx;
+        sr.gy = gy;
+        sr.appr = appr;
+        sr.likegold = likegold;
+        sr.likegems = likegems;
+        sr.likeobjs = likeobjs;
+        sr.likemagic = likemagic;
+        sr.likerock = likerock;
+        sr.uses_items = uses_items;
+        sr.conceals = conceals;
+        found = m_search_items(mtmp, ptr, omx, omy, &sr);
+        gx = sr.gx;
+        gy = sr.gy;
+        appr = sr.appr;
+        likegold = sr.likegold;
+        likegems = sr.likegems;
+        likeobjs = sr.likeobjs;
+        likemagic = sr.likemagic;
+        likerock = sr.likerock;
+        uses_items = sr.uses_items;
+        conceals = sr.conceals;
+        if (found) {
+            mmoved = 3; /* actually unnecessary */
+            goto postmov;
         }
     }
 
@@ -1090,92 +1342,14 @@ register int after;
 
     nix = omx;
     niy = omy;
-    flag = 0L;
-    if (mtmp->mpeaceful && (!Conflict || resist(mtmp, RING_CLASS, 0, 0)))
-        flag |= (ALLOW_SANCT | ALLOW_SSM);
-    else
-        flag |= ALLOW_U;
-    if (is_minion(ptr) || is_rider(ptr))
-        flag |= ALLOW_SANCT;
-    /* unicorn may not be able to avoid hero on a noteleport level */
-    if (is_unicorn(ptr) && !level.flags.noteleport)
-        flag |= NOTONL;
-    if (passes_walls(ptr))
-        flag |= (ALLOW_WALL | ALLOW_ROCK);
-    if (passes_bars(ptr))
-        flag |= ALLOW_BARS;
-    if (can_tunnel)
-        flag |= ALLOW_DIG;
-    if (is_human(ptr) || ptr == &mons[PM_MINOTAUR])
-        flag |= ALLOW_SSM;
-    if ((is_undead(ptr) && pm_get(ptr)->mlet != S_GHOST) || is_vampshifter(mtmp))
-        flag |= NOGARLIC;
-    if (throws_rocks(ptr))
-        flag |= ALLOW_ROCK;
-    if (can_open)
-        flag |= OPENDOOR;
-    if (can_unlock)
-        flag |= UNLOCKDOOR;
-    if (doorbuster)
-        flag |= BUSTDOOR;
-    {
-        register int i, j, nx, ny, nearer;
-        int jcnt, cnt;
-        int ndist, nidist;
-        register coord *mtrk;
-        coord poss[9];
-
-        cnt = mfndpos(mtmp, poss, info, flag);
-        chcnt = 0;
-        jcnt = min(MTSZ, cnt - 1);
-        chi = -1;
-        nidist = dist2(nix, niy, gx, gy);
-        /* allow monsters be shortsighted on some levels for balance */
-        if (!mtmp->mpeaceful && level.flags.shortsighted
-            && nidist > (couldsee(nix, niy) ? 144 : 36) && appr == 1)
-            appr = 0;
-        if (is_unicorn(ptr) && level.flags.noteleport) {
-            /* on noteleport levels, perhaps we cannot avoid hero */
-            for (i = 0; i < cnt; i++)
-                if (!(info[i] & NOTONL))
-                    avoid = TRUE;
-        }
-        better_with_displacing =
-            should_displace(mtmp, poss, info, cnt, gx, gy);
-        for (i = 0; i < cnt; i++) {
-            if (avoid && (info[i] & NOTONL))
-                continue;
-            nx = poss[i].x;
-            ny = poss[i].y;
-
-            if (MON_AT(nx, ny) && (info[i] & ALLOW_MDISP)
-                && !(info[i] & ALLOW_M) && !better_with_displacing)
-                continue;
-            if (appr != 0) {
-                mtrk = &mtmp->mtrack[0];
-                for (j = 0; j < jcnt; mtrk++, j++)
-                    if (nx == mtrk->x && ny == mtrk->y)
-                        if (rn2(4 * (cnt - j)))
-                            goto nxti;
-            }
-
-            nearer = ((ndist = dist2(nx, ny, gx, gy)) < nidist);
-
-            if ((appr == 1 && nearer) || (appr == -1 && !nearer)
-                || (!appr && !rn2(++chcnt)) || !mmoved) {
-                nix = nx;
-                niy = ny;
-                nidist = ndist;
-                chi = i;
-                mmoved = 1;
-            }
- nxti:
-            ;
-        }
-    }
+    m_choose_step(mtmp, ptr, info,
+                  m_move_flags(mtmp, ptr, can_tunnel, can_open, can_unlock,
+                               doorbuster),
+                  gx, gy, appr, &nix, &niy, &chi, &mmoved);
 
     if (mmoved) {
         register int j;
+        int res;
 
         if (mmoved == 1 && (u.ux != nix || u.uy != niy) && itsstuck(mtmp))
             return 3;
@@ -1210,42 +1384,9 @@ register int after;
          * Pets get taken care of above and shouldn't reach this code.
          * Conflict gets handled even farther away (movemon()).
          */
-        if ((info[chi] & ALLOW_M) || (nix == mtmp->mux && niy == mtmp->muy)) {
-            struct monst *mtmp2;
-            int mstatus;
-
-            mtmp2 = m_at(nix, niy);
-
-            notonhead = mtmp2 && (nix != mtmp2->mx || niy != mtmp2->my);
-            /* note: mstatus returns 0 if mtmp2 is nonexistent */
-            mstatus = mattackm(mtmp, mtmp2);
-
-            if (mstatus & MM_AGR_DIED) /* aggressor died */
-                return 2;
-
-            if ((mstatus & MM_HIT) && !(mstatus & MM_DEF_DIED) && rn2(4)
-                && mtmp2->movement >= NORMAL_SPEED) {
-                mtmp2->movement -= NORMAL_SPEED;
-                notonhead = 0;
-                mstatus = mattackm(mtmp2, mtmp); /* return attack */
-                if (mstatus & MM_DEF_DIED)
-                    return 2;
-            }
-            return 3;
-        }
-
-        if ((info[chi] & ALLOW_MDISP)) {
-            struct monst *mtmp2;
-            int mstatus;
-
-            mtmp2 = m_at(nix, niy);
-            mstatus = mdisplacem(mtmp, mtmp2, FALSE);
-            if ((mstatus & MM_AGR_DIED) || (mstatus & MM_DEF_DIED))
-                return 2;
-            if (mstatus & MM_HIT)
-                return 1;
-            return 3;
-        }
+        res = m_attack_spot(mtmp, nix, niy, info[chi]);
+        if (res >= 0)
+            return res;
 
         if (!m_in_out_region(mtmp, nix, niy))
             return 3;
