@@ -443,8 +443,8 @@ def cmd_plan(argv):
         else:
             bins.append([it])
             fill.append(it.size)
-    if len(bins) > 255:
-        raise SystemExit('%d overlays; the directory holds 255' % len(bins))
+    if len(bins) > 0xFFFF:
+        raise SystemExit('%d overlays; overlay IDs are 16-bit' % len(bins))
     plan = {'nslots': nslots, 'slot_size': slot, 'file': 'nethack.ovl',
             'overlays': [['%s/%s' % (it.mod, it.name) for it in b]
                          for b in bins]}
@@ -578,7 +578,7 @@ class Emitter:
             self.desc_items.append(t)
         i = self.desc[k]
         per = self.cfg['desc_per_block']
-        return i // per, 3 * (i % per)
+        return i // per, 4 * (i % per)
 
     def thunk(self, t):
         self.thunks[id(t)] = t
@@ -676,7 +676,7 @@ def load_plan(prog, plan):
                 it.unit = i
                 items.append(it)
         ovls.append(items)
-    if len(ovls) > 255:
+    if len(ovls) > 0xFFFF:
         raise ValueError('too many overlays')
     return ovls
 
@@ -688,9 +688,9 @@ def cmd_emit(argv):
     # desc_xram is the base of the 4 KB descriptor cache, not the table.
     cfg = {'desc_xram': int(str(plan.get('desc_xram', 0xF000)), 0),
            'dir_xram': int(str(plan.get('dir_xram', 0x0000)), 0),
-           'desc_per_block': int(plan.get('desc_per_block', 21))}
-    if not 1 <= cfg['desc_per_block'] <= 21:
-        sys.exit('desc_per_block must be 1..21 (3 bytes each, 64-byte line)')
+           'desc_per_block': int(plan.get('desc_per_block', 16))}
+    if not 1 <= cfg['desc_per_block'] <= 16:
+        sys.exit('desc_per_block must be 1..16 (4 bytes each, 64-byte line)')
     if cfg['desc_xram'] & 0xFF or (cfg['desc_xram'] >> 8) + 0x10 > 0x100:
         sys.exit('desc_xram must be page aligned with 4 KB below $10000')
     prog = Program(load_modules(asmdir))
@@ -735,7 +735,7 @@ def cmd_emit(argv):
                 '#define OVL_DESC_FILE "%s"\n#define OVL_DESC_PER_BLOCK %d\n'
                 '#define OVL_DESC_BLOCK_BYTES %d\n#define OVL_DCACHE_XRAM 0x%x\n' %
                 (nslots, meta['file'], meta['desc_file'],
-                 meta['desc_per_block'], 3 * meta['desc_per_block'],
+                 meta['desc_per_block'], 4 * meta['desc_per_block'],
                  meta['desc_xram']))
     nres = sum(1 for it in res if it.kind == 'text')
     print('%d overlays, %d resident functions, %d descriptors, %d thunks' %
@@ -886,10 +886,10 @@ def cmd_link(argv):
         for k in rel:
             blob += struct.pack('<H', k)
     # Descriptors are stored in blocks of desc_per_block entries, each block
-    # padded to 3 * desc_per_block bytes, so one block read fills one
+    # padded to 4 * desc_per_block bytes, so one block read fills one
     # 64-byte cache line.
     per = meta['desc_per_block']
-    blkbytes = 3 * per
+    blkbytes = 4 * per
     nblocks = (len(meta['desc']) + per - 1) // per
     if nblocks > 255:  # 0xFF is the empty tag in __ovl_dtag
         sys.exit('%d descriptor blocks: block id must fit in a byte'
@@ -899,7 +899,7 @@ def cmd_link(argv):
         chunk = bytearray()
         for name, unit in meta['desc'][b * per:(b + 1) * per]:
             e = entries[name] - slot0
-            chunk += bytes([unit, e & 0xFF, e >> 8])
+            chunk += struct.pack('<HH', unit, e)
         desc += chunk.ljust(blkbytes, b'\0')
     # The directory lives in $0000-$0FFF (see include/xram.h).
     if meta['dir_xram'] + len(dirs) > 0x1000:

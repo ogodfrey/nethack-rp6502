@@ -20,10 +20,11 @@
 
 #include "ovlcfg.h"
 
-extern uint8_t __ovl_slot_ovl[OVL_NSLOTS], __ovl_slot_pin[OVL_NSLOTS],
-    __ovl_slot_age[OVL_NSLOTS];
+extern uint8_t __ovl_slot_ovl_lo[OVL_NSLOTS], __ovl_slot_ovl_hi[OVL_NSLOTS],
+    __ovl_slot_pin[OVL_NSLOTS], __ovl_slot_age[OVL_NSLOTS];
 extern const uint8_t __ovl_slot_page[OVL_NSLOTS];
 extern uint8_t __ovl_clock, __ovl_cur, __ovl_sp;
+extern uint16_t __ovl_id;
 extern uint8_t __ovl_dtag[64];
 extern char __ovl_slot0[];
 extern char __ovl_dir_xram[]; /* an XRAM address, not a RAM one */
@@ -41,7 +42,7 @@ __ovl_init(void)
     uint8_t i;
 
     for (i = 0; i < OVL_NSLOTS; i++)
-        __ovl_slot_ovl[i] = 0xFF;
+        __ovl_slot_ovl_lo[i] = __ovl_slot_ovl_hi[i] = 0xFF;
     for (i = 0; i < 64; i++)
         __ovl_dtag[i] = 0xFF;
     __ovl_cur = 0xFF;
@@ -63,7 +64,8 @@ __ovl_pick(void)
        (every slot pinned) the least recently entered slot. */
     for (i = 0; i < OVL_NSLOTS; i++) {
         pin = __ovl_slot_pin[i] != 0;
-        if (__ovl_slot_ovl[i] == 0xFF && !pin)
+        if (__ovl_slot_ovl_lo[i] == 0xFF && __ovl_slot_ovl_hi[i] == 0xFF
+            && !pin)
             return i;
         age = (uint8_t) (__ovl_clock - __ovl_slot_age[i]);
         if (best == 0xFF || pin < best_pin
@@ -87,22 +89,22 @@ xram_word(void)
 }
 
 void
-__ovl_load(uint8_t id, uint8_t slot)
+__ovl_load(uint8_t slot)
 {
     static uint16_t rel[32];
     uint32_t off;
-    uint16_t size, nrel, n, i;
+    uint16_t id = __ovl_id, size, nrel, n, i;
     uint8_t delta = __ovl_slot_page[slot];
     char *base = __ovl_slot0 + ((uint16_t) delta << 8);
 
-    RIA.addr1 = (uint16_t) (uintptr_t) __ovl_dir_xram + (uint16_t) id * 8;
+    RIA.addr1 = (uint16_t) (uintptr_t) __ovl_dir_xram + id * 8;
     RIA.step1 = 1;
     off = xram_word();
     off |= (uint32_t) xram_word() << 16;
     size = xram_word();
     nrel = xram_word();
 
-    __ovl_slot_ovl[slot] = 0xFF;
+    __ovl_slot_ovl_lo[slot] = __ovl_slot_ovl_hi[slot] = 0xFF;
     if (lseek(ovl_fd, (off_t) off, SEEK_SET) < 0
         || read(ovl_fd, base, size) != (int) size)
         __ovl_panic(3);
@@ -116,7 +118,8 @@ __ovl_load(uint8_t id, uint8_t slot)
             nrel -= n;
         }
     }
-    __ovl_slot_ovl[slot] = id;
+    __ovl_slot_ovl_lo[slot] = id & 0xFF;
+    __ovl_slot_ovl_hi[slot] = id >> 8;
     __ovl_loads++;
 }
 

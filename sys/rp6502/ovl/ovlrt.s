@@ -24,9 +24,10 @@
 ; A block is read into one 64-byte line of a direct-mapped cache in XRAM
 ; at OVL_DCACHE_XRAM (4 KB, 64 lines); line = BLK & 63, and __ovl_dtag
 ; holds the block each line holds ($FF when empty).  The descriptor of a
-; function is 3 bytes:
+; function is 4 bytes:
 ;
-;       .byte overlay id, entry lo, entry hi    (entry as linked in slot 0)
+;       .byte overlay id lo, overlay id hi, entry lo, entry hi
+;                                               (entry as linked in slot 0)
 ;
 ; __ovl_far/__ovl_thunk push the running overlay (the "current" one, $FF for
 ; none) on the overlay stack, load the callee's overlay if it is not in a
@@ -47,7 +48,7 @@
 ; ovlpack.py generates ovlcfg.inc (OVL_NSLOTS, OVL_DEPTH, OVL_DCACHE_HI)
 ; and defines __ovl_slot_page (per slot, the page offset from slot 0).
 ; The descriptor cache is page aligned, so a cache address is
-; (OVL_DCACHE_HI + line / 4, (line & 3) * 64 + 3 * index).
+; (OVL_DCACHE_HI + line / 4, (line & 3) * 64 + 4 * index).
 
 .include "imag.inc"
 .include "ovlcfg.inc"
@@ -57,20 +58,22 @@ RIA_STEP1 = $FFE9
 RIA_ADDR1 = $FFEA
 
 .section .zp.bss.ovl,"za",@nobits
-.globl __ovl_cur, __ovl_clock, __ovl_sp
+.globl __ovl_cur, __ovl_clock, __ovl_sp, __ovl_id
 __ovl_a:     .zero 1
 __ovl_x:     .zero 1
-__ovl_id:    .zero 1
+__ovl_id:    .zero 2        ; overlay id, little endian
 __ovl_tgt:   .zero 2
 __ovl_sp:    .zero 1
 __ovl_cur:   .zero 1        ; slot of the running overlay, $FF for none
 __ovl_clock: .zero 1
 
 .section .bss.ovl,"aw",@nobits
-.globl __ovl_slot_ovl, __ovl_slot_pin, __ovl_slot_age, __ovl_dtag
-__ovl_stk:      .zero OVL_DEPTH        ; saved __ovl_cur
-__ovl_stk_id:   .zero OVL_DEPTH        ; overlay that was in that slot
-__ovl_slot_ovl: .zero OVL_NSLOTS       ; overlay in each slot, $FF empty
+.globl __ovl_slot_ovl_lo, __ovl_slot_ovl_hi, __ovl_slot_pin, __ovl_slot_age, __ovl_dtag
+__ovl_stk:          .zero OVL_DEPTH    ; saved __ovl_cur
+__ovl_stk_id_lo:    .zero OVL_DEPTH    ; overlay that was in that slot
+__ovl_stk_id_hi:    .zero OVL_DEPTH
+__ovl_slot_ovl_lo:  .zero OVL_NSLOTS   ; overlay in each slot, $FFFF empty
+__ovl_slot_ovl_hi:  .zero OVL_NSLOTS
 __ovl_slot_pin: .zero OVL_NSLOTS       ; overlay stack entries per slot
 __ovl_slot_age: .zero OVL_NSLOTS       ; __ovl_clock at last entry
 __ovl_save:     .zero 18               ; __rc2..__rc19 around the C loader
@@ -120,17 +123,22 @@ __ovl_thunk:
     txa
     sta __ovl_stk,y
     bmi 1f
-    lda __ovl_slot_ovl,x
-    sta __ovl_stk_id,y
+    lda __ovl_slot_ovl_lo,x
+    sta __ovl_stk_id_lo,y
+    lda __ovl_slot_ovl_hi,x
+    sta __ovl_stk_id_hi,y
     inc __ovl_slot_pin,x
 1:  iny
     sty __ovl_sp
 
-    lda __ovl_id                ; find the callee's overlay in a slot
-    ldx #OVL_NSLOTS-1
-2:  cmp __ovl_slot_ovl,x
+    ldx #OVL_NSLOTS-1           ; find the callee's overlay in a slot
+2:  lda __ovl_id
+    cmp __ovl_slot_ovl_lo,x
+    bne 4f
+    lda __ovl_id+1
+    cmp __ovl_slot_ovl_hi,x
     beq 3f
-    dex
+4:  dex
     bpl 2b
     jsr __ovl_fault             ; load it; slot in X
 3:  stx __ovl_cur
@@ -194,6 +202,8 @@ __ovl_desc:
     lda RIA_RW1
     sta __ovl_id
     lda RIA_RW1
+    sta __ovl_id+1
+    lda RIA_RW1
     sta __ovl_tgt
     lda RIA_RW1
     sta __ovl_tgt+1
@@ -219,10 +229,16 @@ __ovl_ret:
     stx __ovl_cur
     bmi 1f
     dec __ovl_slot_pin,x
-    lda __ovl_stk_id,y
-    cmp __ovl_slot_ovl,x
+    lda __ovl_stk_id_lo,y
+    cmp __ovl_slot_ovl_lo,x
+    bne 2f
+    lda __ovl_stk_id_hi,y
+    cmp __ovl_slot_ovl_hi,x
     beq 1f
-    sta __ovl_id                ; evicted while pinned: put it back
+2:  lda __ovl_stk_id_lo,y       ; evicted while pinned: put it back
+    sta __ovl_id
+    lda __ovl_stk_id_hi,y
+    sta __ovl_id+1
     jsr __ovl_reload
 1:  lda __ovl_a
     ldx __ovl_x
@@ -244,8 +260,7 @@ __ovl_reload:
 .Lovl_load:
     txa
     pha
-    lda __ovl_id                ; __ovl_load(id = A, slot = X)
-    jsr __ovl_load
+    jsr __ovl_load              ; __ovl_load(slot = A), id in __ovl_id
     jsr .Lovl_restore
     pla
     tax
