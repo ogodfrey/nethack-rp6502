@@ -204,6 +204,30 @@ miss, which must be measured on the host (count misses per move) first.
 
 miss, which must be measured on the host (count misses per move) first.
 
+## Memory status (2026-11-02): measured shortfall
+
+Measured at cd31f3707 (2-slot link, `build/ovl/real-xram/resident.map`):
+
+- Resident data is about 88.7 KB against a 40.2 KB budget (64,768 B RAM minus
+  24,576 B of overlay slots). Overflow: 48,543 B.
+- Section totals: `.text` 25.4 KB (mostly libc stdio/malloc/string, soft-float
+  and compiler runtime), `.rodata` 10.3 KB (strings 10.2 KB), `.data` 9.1 KB,
+  `.bss` 41.8 KB, `.noinit` 26.8 KB (slots 24.6 KB, static stack 2.2 KB).
+- XRAM: about 58 KB used, about 6 KB free in fragments. Nothing more fits.
+- Largest mutable items: `level` pointer grids 6.7 KB, `rooms` 5.2 KB,
+  `could_see` 3.4 KB, `obufs` 3.1 KB, `fqn_filename_buffer` 2.0 KB.
+- Static `.data` tables: `boolopt` (609 B), `compopt` (640 B), `extcmdlist`
+  (1.2 KB), `loadsyms` (1.1 KB), `obj_descr` (1.8 KB), `artilist` (1.4 KB).
+  `boolopt`, `compopt`, `extcmdlist` and `loadsyms` hold pointers to RAM
+  variables, strings and functions, so they cannot be streamed as plain data.
+  Streaming them needs ID-based rewrites with many call-site changes.
+- Best case from the levers above (grids, rooms, could_see, a 1-slot overlay,
+  obufs, fqn buffer) is about 40 KB against the 48.5 KB overflow. The rest
+  needs `.rodata` strings or feature removal.
+
+Status: paused by the user. Open decision: remove features, or change the
+memory target.
+
 ## Priority next steps
 
 
