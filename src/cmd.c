@@ -100,7 +100,6 @@ extern int NDECL(dotogglepickup);     /**/
 extern int NDECL(dowhatis);           /**/
 extern int NDECL(doquickwhatis);      /**/
 extern int NDECL(dowhatdoes);         /**/
-extern int NDECL(dohelp);             /**/
 extern int NDECL(dohistory);          /**/
 extern int NDECL(doloot);             /**/
 extern int NDECL(dodrink);            /**/
@@ -3275,7 +3274,6 @@ struct ext_func_tab extcmdlist[] = {
     { M('f'), "force", MSG_ST("force a lock"), doforce, AUTOCOMPLETE },
     { ';', "glance", MSG_ST("show what type of thing a map symbol corresponds to"),
             doquickwhatis, IFBURIED | GENERALCMD },
-    { '?', "help", MSG_ST("give a help message"), dohelp, IFBURIED | GENERALCMD },
     { '\0', "herecmdmenu", MSG_ST("show menu of commands you can do here"),
             doherecmdmenu, IFBURIED },
     { 'V', "history", MSG_ST("show long version and game history"),
@@ -3558,165 +3556,6 @@ commands_init()
 
     /* wait_on_space */
     (void) bind_key(' ',    "wait");
-}
-
-int
-dokeylist_putcmds(datawin, docount, cmdflags, exflags, keys_used)
-winid datawin;
-boolean docount;
-int cmdflags, exflags;
-boolean *keys_used; /* boolean keys_used[256] */
-{
-    int i;
-    char buf[BUFSZ];
-    char buf2[QBUFSZ];
-    int count = 0;
-
-    for (i = 0; i < 256; i++) {
-        const struct ext_func_tab *extcmd;
-        uchar key = (uchar) i;
-
-        if (keys_used[i])
-            continue;
-        if (key == ' ' && !flags.rest_on_space)
-            continue;
-        if ((extcmd = Cmd.commands[i]) != (struct ext_func_tab *) 0) {
-            if ((cmdflags && !(extcmd->flags & cmdflags))
-                || (exflags && (extcmd->flags & exflags)))
-                continue;
-            if (docount) {
-                count++;
-                continue;
-            }
-            Sprintf(buf, "%-8s %-12s %s", key2txt(key, buf2),
-                    EXT_TXT(extcmd),
-                    MSGTXT(extcmd->ef_desc));
-            putstr(datawin, 0, buf);
-            keys_used[i] = TRUE;
-        }
-    }
-    return count;
-}
-
-/* list all keys and their bindings, like dat/hh but dynamic */
-void
-dokeylist(VOID_ARGS)
-{
-    char buf[BUFSZ], buf2[BUFSZ];
-    uchar key;
-    boolean keys_used[256] = {0};
-    winid datawin;
-    int i;
-    static const char
-        run_desc[] = "Prefix: run until something very interesting is seen",
-        forcefight_desc[] =
-                     "Prefix: force fight even if you don't see a monster";
-    static const struct {
-        int nhkf;
-        const char *desc;
-        boolean numpad;
-    } misc_keys[] = {
-        { NHKF_ESC, "escape from the current query/action", FALSE },
-        { NHKF_RUSH,
-          "Prefix: rush until something interesting is seen", FALSE },
-        { NHKF_RUN, run_desc, FALSE },
-        { NHKF_RUN2, run_desc, TRUE },
-        { NHKF_FIGHT, forcefight_desc, FALSE },
-        { NHKF_FIGHT2, forcefight_desc, TRUE } ,
-        { NHKF_NOPICKUP,
-          "Prefix: move without picking up objects/fighting", FALSE },
-        { NHKF_RUN_NOPICKUP,
-          "Prefix: run without picking up objects/fighting", FALSE },
-        { NHKF_DOINV, "view inventory", TRUE },
-        { NHKF_REQMENU, "Prefix: request a menu", FALSE },
-#ifdef REDO
-        { NHKF_DOAGAIN , "re-do: perform the previous command again", FALSE },
-#endif
-        { 0, (const char *) 0, FALSE }
-    };
-
-    datawin = create_nhwindow(NHW_TEXT);
-    putstr(datawin, 0, "");
-    putstr(datawin, 0, "            Full Current Key Bindings List");
-
-    /* directional keys */
-    putstr(datawin, 0, "");
-    putstr(datawin, 0, "Directional keys:");
-    show_direction_keys(datawin, '.', FALSE); /* '.'==self in direction grid */
-
-    keys_used[(uchar) Cmd.move_NW] = keys_used[(uchar) Cmd.move_N]
-        = keys_used[(uchar) Cmd.move_NE] = keys_used[(uchar) Cmd.move_W]
-        = keys_used[(uchar) Cmd.move_E] = keys_used[(uchar) Cmd.move_SW]
-        = keys_used[(uchar) Cmd.move_S] = keys_used[(uchar) Cmd.move_SE]
-        = TRUE;
-
-    if (!iflags.num_pad) {
-        keys_used[(uchar) highc(Cmd.move_NW)]
-            = keys_used[(uchar) highc(Cmd.move_N)]
-            = keys_used[(uchar) highc(Cmd.move_NE)]
-            = keys_used[(uchar) highc(Cmd.move_W)]
-            = keys_used[(uchar) highc(Cmd.move_E)]
-            = keys_used[(uchar) highc(Cmd.move_SW)]
-            = keys_used[(uchar) highc(Cmd.move_S)]
-            = keys_used[(uchar) highc(Cmd.move_SE)] = TRUE;
-        keys_used[(uchar) C(Cmd.move_NW)]
-            = keys_used[(uchar) C(Cmd.move_N)]
-            = keys_used[(uchar) C(Cmd.move_NE)]
-            = keys_used[(uchar) C(Cmd.move_W)]
-            = keys_used[(uchar) C(Cmd.move_E)]
-            = keys_used[(uchar) C(Cmd.move_SW)]
-            = keys_used[(uchar) C(Cmd.move_S)]
-            = keys_used[(uchar) C(Cmd.move_SE)] = TRUE;
-        putstr(datawin, 0, "");
-        putstr(datawin, 0,
-          "Shift-<direction> will move in specified direction until you hit");
-        putstr(datawin, 0, "        a wall or run into something.");
-        putstr(datawin, 0,
-          "Ctrl-<direction> will run in specified direction until something");
-        putstr(datawin, 0, "        very interesting is seen.");
-    }
-
-    putstr(datawin, 0, "");
-    putstr(datawin, 0, "Miscellaneous keys:");
-    for (i = 0; misc_keys[i].desc; i++) {
-        key = Cmd.spkeys[misc_keys[i].nhkf];
-        if (key && ((misc_keys[i].numpad && iflags.num_pad)
-                    || !misc_keys[i].numpad)) {
-            keys_used[(uchar) key] = TRUE;
-            Sprintf(buf, "%-8s %s", key2txt(key, buf2), misc_keys[i].desc);
-            putstr(datawin, 0, buf);
-        }
-    }
-#ifndef NO_SIGNAL
-    putstr(datawin, 0, "^c       break out of NetHack (SIGINT)");
-    keys_used[(uchar) C('c')] = TRUE;
-#endif
-
-    putstr(datawin, 0, "");
-    show_menu_controls(datawin, TRUE);
-
-    if (dokeylist_putcmds(datawin, TRUE, GENERALCMD, WIZMODECMD, keys_used)) {
-        putstr(datawin, 0, "");
-        putstr(datawin, 0, "General commands:");
-        (void) dokeylist_putcmds(datawin, FALSE, GENERALCMD, WIZMODECMD,
-                                 keys_used);
-    }
-
-    if (dokeylist_putcmds(datawin, TRUE, 0, WIZMODECMD, keys_used)) {
-        putstr(datawin, 0, "");
-        putstr(datawin, 0, "Game commands:");
-        (void) dokeylist_putcmds(datawin, FALSE, 0, WIZMODECMD, keys_used);
-    }
-
-    if (wizard
-        && dokeylist_putcmds(datawin, TRUE, WIZMODECMD, 0, keys_used)) {
-        putstr(datawin, 0, "");
-        putstr(datawin, 0, "Wizard-mode commands:");
-        (void) dokeylist_putcmds(datawin, FALSE, WIZMODECMD, 0, keys_used);
-    }
-
-    display_nhwindow(datawin, FALSE);
-    destroy_nhwindow(datawin);
 }
 
 char

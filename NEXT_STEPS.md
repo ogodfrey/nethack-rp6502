@@ -225,6 +225,21 @@ Measured at cd31f3707 (2-slot link, `build/ovl/real-xram/resident.map`):
   obufs, fqn buffer) is about 40 KB against the 48.5 KB overflow. The rest
   needs `.rodata` strings or feature removal.
 
+Update after the native file layer (`c7f5f4ac6`) and the in-game help removal:
+
+- stdio is replaced by `rp6502file.c` on RP6502. Console stdio stays linked.
+ Saving about 2.6 KB against the earlier estimate of 5 KB.
+- Help removal: `dohelp`, `dokeylist`, `option_help`, `show_menu_controls`
+ and the `?` key binding are gone. Saves about 0.5 KB of RAM. Literal strings
+ are in ROM, so most of the saving lands in `.text`.
+- Link at the help-removal commit: 110,239 B used against a 64,768 B budget.
+ Overflow is 45,471 B, down from 45,983 B.
+- Host autoplay (seeds 2 and 3, wizard, 2000 turns, 900 s): no abort, 0
+ impossible messages.
+
+Still open: a shortfall of about 45 KB. Feature removal or a bigger
+structural change is needed.
+
 Status: paused by the user. Open decision: remove features, or change the
 memory target.
 

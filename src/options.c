@@ -46,10 +46,9 @@ enum window_option_types {
 static char empty_optstr[] = { '\0' };
 
 /*
- *  NOTE:  If you add (or delete) an option, please update the short
- *  options help (option_help()), the long options help (dat/opthelp),
- *  and the current options setting display function (doset()),
- *  and also the Guidebooks.
+ *  NOTE:  If you add (or delete) an option, please update the long
+ *  options help (dat/opthelp), the current options setting display
+ *  function (doset()), and also the Guidebooks.
  *
  *  The order matters.  If an option is a an initial substring of another
  *  option (e.g. time and timed_delay) the shorter one must come first.
@@ -270,8 +269,7 @@ static struct Bool_Opt {
 #define COMPNAME(i) \
     (compopt[i].name == MSGNULL ? (const char *) 0 : MSGTXT(compopt[i].name))
 
-/* compound options, for option_help() and external programs like Amiga
- * frontend */
+/* compound options, for external programs like Amiga frontend */
 static struct Comp_Opt {
     msgid_t name;
     msgid_t descr;
@@ -4379,77 +4377,6 @@ char ch;
     return ch;
 }
 
-void
-show_menu_controls(win, dolist)
-winid win;
-boolean dolist;
-{
-    char buf[BUFSZ];
-
-    putstr(win, 0, "Menu control keys:");
-    if (dolist) {
-        int i;
-
-        for (i = 0; i < SIZE(default_menu_cmd_info); i++) {
-            Sprintf(buf, "%-8s %s",
-                    visctrl(get_menu_cmd_key(default_menu_cmd_info[i].cmd)),
-                    default_menu_cmd_info[i].desc);
-            putstr(win, 0, buf);
-        }
-    } else {
-        const char
-            fmt3[] = " %-12s       %-2s        %-2s  %s",
-            fmt2[] = " %-12s       %-2s        %-2s",
-            fmt1[] = " %10s  %-2s  %s",
-            fmt0[] = " %14s  %s";
-
-        putstr(win, 0, "");
-        putstr(win, 0, "Selection:       On page   Full menu");
-        Sprintf(buf, fmt2, "Select all",
-                visctrl(get_menu_cmd_key(MENU_SELECT_PAGE)),
-                visctrl(get_menu_cmd_key(MENU_SELECT_ALL)));
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt2, "Deselect all",
-                visctrl(get_menu_cmd_key(MENU_UNSELECT_PAGE)),
-                visctrl(get_menu_cmd_key(MENU_UNSELECT_ALL)));
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt2, "Invert all",
-                visctrl(get_menu_cmd_key(MENU_INVERT_PAGE)),
-                visctrl(get_menu_cmd_key(MENU_INVERT_ALL)));
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt3, "Text match", "",
-                visctrl(get_menu_cmd_key(MENU_SEARCH)),
-                "Search and toggle matching entries");
-        putstr(win, 0, buf);
-        putstr(win, 0, "");
-        putstr(win, 0, "Navigation:");
-        Sprintf(buf, fmt1, "Go to     ",
-                visctrl(get_menu_cmd_key(MENU_NEXT_PAGE)),
-                "Next page");
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt1, "",
-                visctrl(get_menu_cmd_key(MENU_PREVIOUS_PAGE)),
-                "Previous page");
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt1, "",
-                visctrl(get_menu_cmd_key(MENU_FIRST_PAGE)),
-                "First page");
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt1, "",
-                visctrl(get_menu_cmd_key(MENU_LAST_PAGE)),
-                "Last page");
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt0, "SPACE", "Next page, if any, otherwise RETURN");
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt0, "RETURN/ENTER",
-                "Finish menu with any selection(s) made");
-        putstr(win, 0, buf);
-        Sprintf(buf, fmt0, "ESCAPE",
-                "Cancel menu without selecting anything");
-        putstr(win, 0, buf);
-    }
-}
-
 #if defined(MICRO) || defined(MAC) || defined(WIN32)
 #define OPTIONS_HEADING "OPTIONS"
 #else
@@ -6356,113 +6283,6 @@ const char *strval; /* up to 4*BUFSZ-1 long; only first few chars matter */
     }
 
     return (int) *buf;
-}
-
-/* data for option_help() */
-static const char *opt_intro[] = {
-    "",
-    "                 NetHack Options Help:", "",
-#define CONFIG_SLOT 3 /* fill in next value at run-time */
-    (char *) 0,
-#if !defined(MICRO) && !defined(MAC)
-    "or use `NETHACKOPTIONS=\"<options>\"' in your environment",
-#endif
-    "(<options> is a list of options separated by commas)",
-#ifdef VMS
-    "-- for example, $ DEFINE NETHACKOPTIONS \"noautopickup,fruit:kumquat\"",
-#endif
-    "or press \"O\" while playing and use the menu.",
-    "",
- "Boolean options (which can be negated by prefixing them with '!' or \"no\"):",
-    (char *) 0
-};
-
-static const char *opt_epilog[] = {
-    "",
-    "Some of the options can be set only before the game is started; those",
-    "items will not be selectable in the 'O' command's menu.",
-    (char *) 0
-};
-
-void
-option_help()
-{
-    char buf[BUFSZ], buf2[BUFSZ];
-    register int i;
-    winid datawin;
-
-    datawin = create_nhwindow(NHW_TEXT);
-    Sprintf(buf, "Set options as OPTIONS=<options> in %s", configfile);
-    opt_intro[CONFIG_SLOT] = (const char *) buf;
-    for (i = 0; opt_intro[i]; i++)
-        putstr(datawin, 0, opt_intro[i]);
-
-    /* Boolean options */
-    for (i = 0; boolopt[i].name != MSGNULL; i++) {
-        if (boolopt[i].addr) {
-            if (boolopt[i].addr == &iflags.sanity_check && !wizard)
-                continue;
-            if (boolopt[i].addr == &iflags.menu_tab_sep && !wizard)
-                continue;
-            next_opt(datawin, BOOLNAME(i));
-        }
-    }
-    next_opt(datawin, "");
-
-    /* Compound options */
-    putstr(datawin, 0, "Compound options:");
-    for (i = 0; compopt[i].name != MSGNULL; i++) {
-        Sprintf(buf2, "`%s'", COMPNAME(i));
-        Sprintf(buf, "%-20s - %s%c", buf2, MSGTXT(compopt[i].descr),
-                compopt[i + 1].name != MSGNULL ? ',' : '.');
-        putstr(datawin, 0, buf);
-    }
-
-    for (i = 0; opt_epilog[i]; i++)
-        putstr(datawin, 0, opt_epilog[i]);
-
-    display_nhwindow(datawin, FALSE);
-    destroy_nhwindow(datawin);
-    return;
-}
-
-/*
- * prints the next boolean option, on the same line if possible, on a new
- * line if not. End with next_opt("").
- */
-void
-next_opt(datawin, str)
-winid datawin;
-const char *str;
-{
-    static char *buf = 0;
-    int i;
-    char *s;
-
-    if (!buf)
-        *(buf = (char *) alloc(BUFSZ)) = '\0';
-
-    if (!*str) {
-        s = eos(buf);
-        if (s > &buf[1] && s[-2] == ',')
-            Strcpy(s - 2, "."); /* replace last ", " */
-        i = COLNO;              /* (greater than COLNO - 2) */
-    } else {
-        i = strlen(buf) + strlen(str) + 2;
-    }
-
-    if (i > COLNO - 2) { /* rule of thumb */
-        putstr(datawin, 0, buf);
-        buf[0] = 0;
-    }
-    if (*str) {
-        Strcat(buf, str);
-        Strcat(buf, ", ");
-    } else {
-        putstr(datawin, 0, str);
-        free((genericptr_t) buf), buf = 0;
-    }
-    return;
 }
 
 /* Returns the fid of the fruit type; if that type already exists, it

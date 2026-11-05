@@ -150,7 +150,6 @@
 #define dotogglepickup() dotogglepickup_()
 
 /* ### pager.c ### */
-#define dohelp() dohelp_()
 #define dohistory() dohistory_()
 #ifdef UNIX
 #define intruph() intruph_()

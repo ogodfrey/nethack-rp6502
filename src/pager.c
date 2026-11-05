@@ -3,7 +3,7 @@
 /*-Copyright (c) Robert Patrick Rankin, 2018. */
 /* NetHack may be freely redistributed.  See license for details. */
 
-/* This file contains the command routines dowhatis() and dohelp() and */
+/* This file contains the command routines dowhatis() and dowhatdoes() and */
 /* a few other help related facilities */
 
 #include "hack.h"
@@ -22,17 +22,6 @@ STATIC_DCL void FDECL(look_all, (BOOLEAN_P,BOOLEAN_P));
 STATIC_DCL void FDECL(do_supplemental_info, (char *, struct permonst *,
                                              BOOLEAN_P));
 STATIC_DCL void NDECL(whatdoes_help);
-STATIC_DCL void NDECL(docontact);
-STATIC_DCL void NDECL(dispfile_help);
-STATIC_DCL void NDECL(dispfile_shelp);
-STATIC_DCL void NDECL(dispfile_optionfile);
-STATIC_DCL void NDECL(dispfile_license);
-STATIC_DCL void NDECL(dispfile_debughelp);
-STATIC_DCL void NDECL(hmenu_doextversion);
-STATIC_DCL void NDECL(hmenu_dohistory);
-STATIC_DCL void NDECL(hmenu_dowhatis);
-STATIC_DCL void NDECL(hmenu_dowhatdoes);
-STATIC_DCL void NDECL(hmenu_doextlist);
 #ifdef PORT_HELP
 extern void NDECL(port_help);
 #endif
@@ -1720,168 +1709,7 @@ dowhatdoes()
     return 0;
 }
 
-STATIC_OVL void
-docontact(VOID_ARGS)
-{
-    winid cwin = create_nhwindow(NHW_TEXT);
-    char buf[BUFSZ];
-
-    if (sysopt.support) {
-        /*XXX overflow possibilities*/
-        Sprintf(buf, "To contact local support, %s", sysopt.support);
-        putstr(cwin, 0, buf);
-        putstr(cwin, 0, "");
-    } else if (sysopt.fmtd_wizard_list) { /* formatted SYSCF WIZARDS */
-        Sprintf(buf, "To contact local support, contact %s.",
-                sysopt.fmtd_wizard_list);
-        putstr(cwin, 0, buf);
-        putstr(cwin, 0, "");
-    }
-    putstr(cwin, 0, "To contact the NetHack development team directly,");
-    /*XXX overflow possibilities*/
-    Sprintf(buf, "see the 'Contact' form on our website or email <%s>.",
-            DEVTEAM_EMAIL);
-    putstr(cwin, 0, buf);
-    putstr(cwin, 0, "");
-    putstr(cwin, 0, "For more information on NetHack, or to report a bug,");
-    Sprintf(buf, "visit our website \"%s\".", DEVTEAM_URL);
-    putstr(cwin, 0, buf);
-    display_nhwindow(cwin, FALSE);
-    destroy_nhwindow(cwin);
-}
-
-STATIC_OVL void
-dispfile_help(VOID_ARGS)
-{
-    display_file(HELP, TRUE);
-}
-
-STATIC_OVL void
-dispfile_shelp(VOID_ARGS)
-{
-    display_file(SHELP, TRUE);
-}
-
-STATIC_OVL void
-dispfile_optionfile(VOID_ARGS)
-{
-    display_file(OPTIONFILE, TRUE);
-}
-
-STATIC_OVL void
-dispfile_license(VOID_ARGS)
-{
-    display_file(LICENSE, TRUE);
-}
-
-STATIC_OVL void
-dispfile_debughelp(VOID_ARGS)
-{
-    display_file(DEBUGHELP, TRUE);
-}
-
-STATIC_OVL void
-hmenu_doextversion(VOID_ARGS)
-{
-    (void) doextversion();
-}
-
-STATIC_OVL void
-hmenu_dohistory(VOID_ARGS)
-{
-    (void) dohistory();
-}
-
-STATIC_OVL void
-hmenu_dowhatis(VOID_ARGS)
-{
-    (void) dowhatis();
-}
-
-STATIC_OVL void
-hmenu_dowhatdoes(VOID_ARGS)
-{
-    (void) dowhatdoes();
-}
-
-STATIC_OVL void
-hmenu_doextlist(VOID_ARGS)
-{
-    (void) doextlist();
-}
-
-void
-domenucontrols(VOID_ARGS)
-{
-    winid cwin = create_nhwindow(NHW_TEXT);
-    show_menu_controls(cwin, FALSE);
-    display_nhwindow(cwin, FALSE);
-    destroy_nhwindow(cwin);
-}
-
-/* data for dohelp() */
-static struct {
-    void NDECL((*f));
-    const char *text;
-} help_menu_items[] = {
-    { hmenu_doextversion, "About NetHack (version information)." },
-    { dispfile_help, "Long description of the game and commands." },
-    { dispfile_shelp, "List of game commands." },
-    { hmenu_dohistory, "Concise history of NetHack." },
-    { hmenu_dowhatis, "Info on a character in the game display." },
-    { hmenu_dowhatdoes, "Info on what a given key does." },
-    { option_help, "List of game options." },
-    { dispfile_optionfile, "Longer explanation of game options." },
-    { dokeylist, "Full list of keyboard commands" },
-    { hmenu_doextlist, "List of extended commands." },
-    { domenucontrols, "List menu control keys" },
-    { dispfile_license, "The NetHack license." },
-    { docontact, "Support information." },
-#ifdef PORT_HELP
-    { port_help, "%s-specific help and commands." },
-#endif
-    { dispfile_debughelp, "List of wizard-mode commands." },
-    { (void NDECL((*))) 0, (char *) 0 }
-};
-
-/* the '?' command */
-int
-dohelp()
-{
-    winid tmpwin = create_nhwindow(NHW_MENU);
-    char helpbuf[QBUFSZ];
-    int i, n;
-    menu_item *selected;
-    anything any;
-    int sel;
-
-    any = zeroany; /* zero all bits */
-    start_menu(tmpwin);
-
-    for (i = 0; help_menu_items[i].text; i++) {
-        if (!wizard && help_menu_items[i].f == dispfile_debughelp)
-            continue;
-        if (help_menu_items[i].text[0] == '%') {
-            Sprintf(helpbuf, help_menu_items[i].text, PORT_ID);
-        } else {
-            Strcpy(helpbuf, help_menu_items[i].text);
-        }
-        any.a_int = i + 1;
-        add_menu(tmpwin, NO_GLYPH, &any, 0, 0, ATR_NONE,
-                 helpbuf, MENU_UNSELECTED);
-    }
-    end_menu(tmpwin, "Select one item:");
-    n = select_menu(tmpwin, PICK_ONE, &selected);
-    destroy_nhwindow(tmpwin);
-    if (n > 0) {
-        sel = selected[0].item.a_int - 1;
-        free((genericptr_t) selected);
-        (void) (*help_menu_items[sel].f)();
-    }
-    return 0;
-}
-
-/* the 'V' command; also a choice for '?' */
+/* the 'V' command */
 int
 dohistory()
 {
