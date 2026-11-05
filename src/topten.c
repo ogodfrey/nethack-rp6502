@@ -65,11 +65,11 @@ STATIC_DCL void FDECL(topten_print, (const char *));
 STATIC_DCL void FDECL(topten_print_bold, (const char *));
 STATIC_DCL void NDECL(outheader);
 STATIC_DCL void FDECL(outentry, (int, struct toptenentry *, BOOLEAN_P));
-STATIC_DCL void FDECL(discardexcess, (FILE *));
-STATIC_DCL void FDECL(readentry, (FILE *, struct toptenentry *));
-STATIC_DCL void FDECL(writeentry, (FILE *, struct toptenentry *));
+STATIC_DCL void FDECL(discardexcess, (NHFILE *));
+STATIC_DCL void FDECL(readentry, (NHFILE *, struct toptenentry *));
+STATIC_DCL void FDECL(writeentry, (NHFILE *, struct toptenentry *));
 #ifdef XLOGFILE
-STATIC_DCL void FDECL(writexlentry, (FILE *, struct toptenentry *, int));
+STATIC_DCL void FDECL(writexlentry, (NHFILE *, struct toptenentry *, int));
 STATIC_DCL long NDECL(encodexlogflags);
 STATIC_DCL long NDECL(encodeconduct);
 STATIC_DCL long NDECL(encodeachieve);
@@ -188,12 +188,12 @@ d_level *lev;
 /* throw away characters until current record has been entirely consumed */
 STATIC_OVL void
 discardexcess(rfile)
-FILE *rfile;
+NHFILE *rfile;
 {
     int c;
 
     do {
-        c = fgetc(rfile);
+        c = nh_fgetc(rfile);
     } while (c != '\n' && c != EOF);
 }
 
@@ -215,7 +215,7 @@ FILE *rfile;
 
 STATIC_OVL void
 readentry(rfile, tt)
-FILE *rfile;
+NHFILE *rfile;
 struct toptenentry *tt;
 {
     char line[2 * SCANBUFSZ], inbuf[SCANBUFSZ], s1[SCANBUFSZ], s2[SCANBUFSZ],
@@ -225,11 +225,11 @@ struct toptenentry *tt;
 
 #ifdef UPDATE_RECORD_IN_PLACE
     /* note: input below must read the record's terminating newline */
-    final_fpos = tt->fpos = ftell(rfile);
+    final_fpos = tt->fpos = nh_ftell(rfile);
 #endif
     /* read the whole record; a line longer than the buffer is cut off
        and its excess discarded */
-    if (!fgets(line, sizeof line, rfile)) {
+    if (!nh_fgets(line, sizeof line, rfile)) {
         tt->points = 0;
     } else {
         if (!index(line, '\n'))
@@ -315,7 +315,7 @@ struct toptenentry *tt;
 
 STATIC_OVL void
 writeentry(rfile, tt)
-FILE *rfile;
+NHFILE *rfile;
 struct toptenentry *tt;
 {
     static const char fmt32[] = "%c%c ";        /* role,gender */
@@ -331,17 +331,17 @@ struct toptenentry *tt;
     nsb_mung_line(tt->death);
 #endif
 
-    (void) fprintf(rfile, fmt0, tt->ver_major, tt->ver_minor, tt->patchlevel,
-                   tt->points, tt->deathdnum, tt->deathlev, tt->maxlvl,
-                   tt->hp, tt->maxhp, tt->deaths, tt->deathdate,
-                   tt->birthdate, tt->uid);
+    (void) nh_fprintf(rfile, fmt0, tt->ver_major, tt->ver_minor,
+                      tt->patchlevel, tt->points, tt->deathdnum, tt->deathlev,
+                      tt->maxlvl, tt->hp, tt->maxhp, tt->deaths,
+                      tt->deathdate, tt->birthdate, tt->uid);
     if (tt->ver_major < 3 || (tt->ver_major == 3 && tt->ver_minor < 3))
-        (void) fprintf(rfile, fmt32, tt->plrole[0], tt->plgend[0]);
+        (void) nh_fprintf(rfile, fmt32, tt->plrole[0], tt->plgend[0]);
     else
-        (void) fprintf(rfile, fmt33, tt->plrole, tt->plrace, tt->plgend,
-                       tt->plalign);
-    (void) fprintf(rfile, fmtX, onlyspace(tt->name) ? "_" : tt->name,
-                   tt->death);
+        (void) nh_fprintf(rfile, fmt33, tt->plrole, tt->plrace, tt->plgend,
+                          tt->plalign);
+    (void) nh_fprintf(rfile, fmtX, onlyspace(tt->name) ? "_" : tt->name,
+                      tt->death);
 
 #ifdef NO_SCAN_BRACK
     nsb_unmung_line(tt->name);
@@ -354,11 +354,11 @@ struct toptenentry *tt;
 /* as tab is never used in eg. plname or death, no need to mangle those. */
 STATIC_OVL void
 writexlentry(rfile, tt, how)
-FILE *rfile;
+NHFILE *rfile;
 struct toptenentry *tt;
 int how;
 {
-#define Fprintf (void) fprintf
+#define Fprintf (void) nh_fprintf
 #define XLOG_SEP '\t' /* xlogfile field separator. */
     char buf[BUFSZ], tmpbuf[DTHSZ + 1];
 
@@ -507,14 +507,14 @@ time_t when;
     int occ_cnt = sysopt.persmax;
     register struct toptenentry *t0, *tprev;
     struct toptenentry *t1;
-    FILE *rfile;
+    NHFILE *rfile;
     register int flg = 0;
     boolean t0_used;
 #ifdef LOGFILE
-    FILE *lfile;
+    NHFILE *lfile;
 #endif /* LOGFILE */
 #ifdef XLOGFILE
-    FILE *xlfile;
+    NHFILE *xlfile;
 #endif /* XLOGFILE */
 
 #ifdef _DCC
@@ -584,7 +584,7 @@ time_t when;
             HUP raw_print("Cannot open log file!");
         } else {
             writeentry(lfile, t0);
-            (void) fclose(lfile);
+            (void) nh_fclose(lfile);
         }
         unlock_file(LOGFILE);
     }
@@ -595,7 +595,7 @@ time_t when;
             HUP raw_print("Cannot open extended log file!");
         } else {
             writexlentry(xlfile, t0, how);
-            (void) fclose(xlfile);
+            (void) nh_fclose(xlfile);
         }
         unlock_file(XLOGFILE);
     }
@@ -694,10 +694,10 @@ time_t when;
     }
     if (flg) { /* rewrite record file */
 #ifdef UPDATE_RECORD_IN_PLACE
-        (void) fseek(rfile, (t0->fpos >= 0 ? t0->fpos : final_fpos),
-                     SEEK_SET);
+        (void) nh_fseek(rfile, (t0->fpos >= 0 ? t0->fpos : final_fpos),
+                        SEEK_SET);
 #else
-        (void) fclose(rfile);
+        (void) nh_fclose(rfile);
         if (!(rfile = fopen_datafile(RECORD, "w", SCOREPREFIX))) {
             HUP raw_print("Cannot write record file");
             unlock_file(RECORD);
@@ -775,11 +775,11 @@ time_t when;
         Strcpy(t1->name, "@");
         Strcpy(t1->death, "<eod>\n");
         writeentry(rfile, t1);
-        (void) fflush(rfile);
+        (void) nh_fflush(rfile);
 #endif /* TRUNCATE_FILE */
     }
 #endif /* UPDATE_RECORD_IN_PLACE */
-    (void) fclose(rfile);
+    (void) nh_fclose(rfile);
     unlock_file(RECORD);
     free_ttlist(tt_head);
 
@@ -1027,7 +1027,7 @@ char **argv;
     int playerct, rank;
     boolean current_ver = TRUE, init_done = FALSE;
     register struct toptenentry *t1;
-    FILE *rfile;
+    NHFILE *rfile;
     boolean match_found = FALSE;
     register int i;
     char pbuf[BUFSZ];
@@ -1108,7 +1108,7 @@ char **argv;
         t1 = t1->tt_next;
     }
 
-    (void) fclose(rfile);
+    (void) nh_fclose(rfile);
     if (init_done) {
         free_dungeons();
         dlb_cleanup();
@@ -1198,7 +1198,7 @@ struct toptenentry *
 get_rnd_toptenentry()
 {
     int rank, i;
-    FILE *rfile;
+    NHFILE *rfile;
     register struct toptenentry *tt;
     static struct toptenentry tt_buf;
 
@@ -1220,13 +1220,13 @@ pickentry:
     if (tt->points == 0) {
         if (rank > 1) {
             rank = 1;
-            rewind(rfile);
+            nh_rewind(rfile);
             goto pickentry;
         }
         tt = NULL;
     }
 
-    (void) fclose(rfile);
+    (void) nh_fclose(rfile);
     return tt;
 }
 

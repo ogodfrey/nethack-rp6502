@@ -41,6 +41,7 @@ grep -v '^#' "$TOOLS/../sources.txt" | grep . |
     xargs -P "$JOBS" -I{} sh -c \
         'f="$SRC/{}"; [ -f "$OUT/msgsrc/{}" ] && f="$OUT/msgsrc/{}"; o="$OUT/obj/$(basename {} .c).o"; $CC $CFLAGS -c "$f" -o "$o"'
 $CC $CFLAGS -c "$TOOLS/../msgfetch.c" -o "$OUT/obj/msgfetch.o"
+$CC $CFLAGS -c "$TOOLS/../rp6502file.c" -o "$OUT/obj/rp6502file.o"
 $CC -o "$OUT/nethack" "$OUT"/obj/*.o $LIBS
 
 rm -rf "$OUT/play"

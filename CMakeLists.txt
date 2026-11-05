@@ -90,7 +90,7 @@ if(DEFINED LLVM_MOS_PLATFORM)
     # The full game does not fit in 64K without the overlay system (milestone
     # 3), so for now the modules are compiled as an object library only.
     add_library(nethack_objs OBJECT ${NH_OBJ_SOURCES} sys/share/random.c
-                sys/rp6502/msgfetch.c)
+                sys/rp6502/msgfetch.c sys/rp6502/rp6502file.c)
     add_dependencies(nethack_objs nethack_gen nethack_msg)
     target_include_directories(nethack_objs PRIVATE ${NH_GEN}/include include)
     target_compile_definitions(nethack_objs PRIVATE RP6502 "MSG_DIR=\"ROM:\"")

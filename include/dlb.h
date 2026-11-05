@@ -101,7 +101,9 @@ long rsrc_dlb_ftell(dlb *dp);
 
 #else /* DLB */
 
-#define dlb FILE
+#include "nhfile.h"
+
+#define dlb NHFILE
 
 #define dlb_init()
 #define dlb_cleanup()
@@ -110,14 +112,14 @@ long rsrc_dlb_ftell(dlb *dp);
 /* no chdir(); data files live under DATAPREFIX ("ROM:" on the target) */
 #define dlb_fopen(name, mode) fopen_datafile(name, mode, DATAPREFIX)
 #else
-#define dlb_fopen fopen
+#define dlb_fopen nh_fopen
 #endif
-#define dlb_fclose fclose
-#define dlb_fread fread
-#define dlb_fseek fseek
-#define dlb_fgets fgets
-#define dlb_fgetc fgetc
-#define dlb_ftell ftell
+#define dlb_fclose nh_fclose
+#define dlb_fread nh_fread
+#define dlb_fseek nh_fseek
+#define dlb_fgets nh_fgets
+#define dlb_fgetc nh_fgetc
+#define dlb_ftell nh_ftell
 
 #endif /* DLB */
 

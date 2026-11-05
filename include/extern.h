@@ -5,6 +5,8 @@
 #ifndef EXTERN_H
 #define EXTERN_H
 
+#include "nhfile.h"
+
 #define E extern
 
 /* ### alloc.c ### */
@@ -774,7 +776,7 @@ E void NDECL(makerogueghost);
 E char *FDECL(fname_encode, (const char *, CHAR_P, char *, char *, int));
 E char *FDECL(fname_decode, (CHAR_P, char *, char *, int));
 E const char *FDECL(fqname, (const char *, int, int));
-E FILE *FDECL(fopen_datafile, (const char *, const char *, int));
+E NHFILE *FDECL(fopen_datafile, (const char *, const char *, int));
 #ifdef MFLOPPY
 E void NDECL(set_lock_and_bones);
 #endif
@@ -1842,7 +1844,7 @@ E void FDECL(getreturn, (const char *));
 #ifndef AMIGA
 E void VDECL(msmsg, (const char *, ...));
 #endif
-E FILE *FDECL(fopenp, (const char *, const char *));
+E NHFILE *FDECL(fopenp, (const char *, const char *));
 #endif /* MICRO || WIN32 */
 
 /* ### pctty.c ### */

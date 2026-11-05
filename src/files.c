@@ -127,7 +127,7 @@ struct level_ftrack {
 
 #define WIZKIT_MAX 128
 static char wizkit[WIZKIT_MAX];
-STATIC_DCL FILE *NDECL(fopen_wizkit_file);
+STATIC_DCL NHFILE *NDECL(fopen_wizkit_file);
 STATIC_DCL void FDECL(wizkit_addinv, (struct obj *));
 
 #ifdef AMIGA
@@ -196,13 +196,13 @@ STATIC_DCL boolean FDECL(make_compressed_name, (const char *, char *));
 STATIC_DCL char *FDECL(make_lockname, (const char *, char *));
 #endif
 STATIC_DCL void FDECL(set_configfile_name, (const char *));
-STATIC_DCL FILE *FDECL(fopen_config_file, (const char *, int));
+STATIC_DCL NHFILE *FDECL(fopen_config_file, (const char *, int));
 STATIC_DCL int FDECL(get_uchars, (char *, uchar *, BOOLEAN_P,
                                   int, const char *));
 boolean FDECL(proc_wizkit_line, (char *));
 boolean FDECL(parse_config_line, (char *));
-STATIC_DCL boolean FDECL(parse_conf_file, (FILE *, boolean (*proc)(char *)));
-STATIC_DCL FILE *NDECL(fopen_sym_file);
+STATIC_DCL boolean FDECL(parse_conf_file, (NHFILE *, boolean (*proc)(char *)));
+STATIC_DCL NHFILE *NDECL(fopen_sym_file);
 boolean FDECL(proc_symset_line, (char *));
 STATIC_DCL void FDECL(set_symhandling, (char *, int));
 #ifdef NOCWD_ASSUMPTIONS
@@ -392,7 +392,7 @@ validate_prefix_locations(reasonbuf)
 char *reasonbuf; /* reasonbuf must be at least BUFSZ, supplied by caller */
 {
 #if defined(NOCWD_ASSUMPTIONS)
-    FILE *fp;
+    NHFILE *fp;
     const char *filename;
     int prefcnt, failcount = 0;
     char panicbuf1[BUFSZ], panicbuf2[BUFSZ];
@@ -408,8 +408,8 @@ char *reasonbuf; /* reasonbuf must be at least BUFSZ, supplied by caller */
             || prefcnt == DATAPREFIX)
             continue;
         filename = fqname("validate", prefcnt, 3);
-        if ((fp = fopen(filename, "w"))) {
-            fclose(fp);
+        if ((fp = nh_fopen(filename, "w"))) {
+            nh_fclose(fp);
             (void) unlink(filename);
         } else {
             if (reasonbuf) {
@@ -438,15 +438,15 @@ char *reasonbuf; /* reasonbuf must be at least BUFSZ, supplied by caller */
 
 /* fopen a file, with OS-dependent bells and whistles */
 /* NOTE: a simpler version of this routine also exists in util/dlb_main.c */
-FILE *
+NHFILE *
 fopen_datafile(filename, mode, prefix)
 const char *filename, *mode;
 int prefix;
 {
-    FILE *fp;
+    NHFILE *fp;
 
     filename = fqname(filename, prefix, prefix == TROUBLEPREFIX ? 3 : 0);
-    fp = fopen(filename, mode);
+    fp = nh_fopen(filename, mode);
     return fp;
 }
 
@@ -1929,15 +1929,15 @@ const char *fname;
 }
 
 #ifndef MFLOPPY
-#define fopenp fopen
+#define fopenp nh_fopen
 #endif
 
-STATIC_OVL FILE *
+STATIC_OVL NHFILE *
 fopen_config_file(filename, src)
 const char *filename;
 int src;
 {
-    FILE *fp;
+    NHFILE *fp;
 #if defined(UNIX) || defined(VMS)
     char tmp_config[BUFSZ];
     char *envp;
@@ -1949,7 +1949,7 @@ int src;
             set_configfile_name(fqname(filename, SYSCONFPREFIX, 0));
             fp = fopenp(configfile, "r");
         } else
-            fp = (FILE *) 0;
+            fp = (NHFILE *) 0;
         return  fp;
     }
     /* If src != SET_IN_SYS, "filename" is an environment variable, so it
@@ -2066,7 +2066,7 @@ int src;
     }
 #endif /* !VMS => Unix */
 #endif /* !(MICRO || MAC || __BEOS__ || WIN32) */
-    return (FILE *) 0;
+    return (NHFILE *) 0;
 }
 
 /*
@@ -2890,7 +2890,7 @@ read_config_file(filename, src)
 const char *filename;
 int src;
 {
-    FILE *fp;
+    NHFILE *fp;
     boolean rv = TRUE;
 
     if (!(fp = fopen_config_file(filename, src)))
@@ -2902,7 +2902,7 @@ int src;
     iflags.parse_config_file_src = src;
 
     rv = parse_conf_file(fp, parse_config_line);
-    (void) fclose(fp);
+    (void) nh_fclose(fp);
 
     free_config_sections();
     /* turn off detection of duplicate configfile options */
@@ -2910,10 +2910,10 @@ int src;
     return rv;
 }
 
-STATIC_OVL FILE *
+STATIC_OVL NHFILE *
 fopen_wizkit_file()
 {
-    FILE *fp;
+    NHFILE *fp;
 #if defined(VMS) || defined(UNIX)
     char tmp_wizkit[BUFSZ];
 #endif
@@ -2923,7 +2923,7 @@ fopen_wizkit_file()
     if (envp && *envp)
         (void) strncpy(wizkit, envp, WIZKIT_MAX - 1);
     if (!wizkit[0])
-        return (FILE *) 0;
+        return (NHFILE *) 0;
 
 #ifdef UNIX
     if (access(wizkit, 4) == -1) {
@@ -2978,7 +2978,7 @@ fopen_wizkit_file()
     }
 #endif
 #endif
-    return (FILE *) 0;
+    return (NHFILE *) 0;
 }
 
 /* add to hero's inventory if there's room, otherwise put item on floor */
@@ -3033,7 +3033,7 @@ char *buf;
 void
 read_wizkit()
 {
-    FILE *fp;
+    NHFILE *fp;
 
     if (!wizard || !(fp = fopen_wizkit_file()))
         return;
@@ -3042,7 +3042,7 @@ read_wizkit()
     config_error_init(TRUE, "WIZKIT", FALSE);
 
     parse_conf_file(fp, proc_wizkit_line);
-    (void) fclose(fp);
+    (void) nh_fclose(fp);
 
     config_error_done();
     program_state.wizkit_wishing = 0;
@@ -3059,7 +3059,7 @@ read_wizkit()
  */
 STATIC_OVL boolean
 parse_conf_file(fp, proc)
-FILE *fp;
+NHFILE *fp;
 boolean FDECL((*proc), (char *));
 {
     char inbuf[4 * BUFSZ];
@@ -3071,7 +3071,7 @@ boolean FDECL((*proc), (char *));
 
     free_config_sections();
 
-    while (fgets(inbuf, (int) inbufsz, fp)) {
+    while (nh_fgets(inbuf, (int) inbufsz, fp)) {
         ep = index(inbuf, '\n');
         if (skip) { /* in case previous line was too long */
             if (ep)
@@ -3201,10 +3201,10 @@ static boolean chosen_symset_start = FALSE, chosen_symset_end = FALSE;
 static int symset_which_set = 0;
 
 STATIC_OVL
-FILE *
+NHFILE *
 fopen_sym_file()
 {
-    FILE *fp;
+    NHFILE *fp;
 
     fp = fopen_datafile(SYMBOLS, "r",
 #ifdef WIN32
@@ -3225,7 +3225,7 @@ int
 read_sym_file(which_set)
 int which_set;
 {
-    FILE *fp;
+    NHFILE *fp;
 
     symset[which_set].explicitly = FALSE;
     if (!(fp = fopen_sym_file()))
@@ -3239,7 +3239,7 @@ int which_set;
     config_error_init(TRUE, "symbols", FALSE);
 
     parse_conf_file(fp, proc_symset_line);
-    (void) fclose(fp);
+    (void) nh_fclose(fp);
 
     if (!chosen_symset_start && !chosen_symset_end) {
         /* name caller put in symset[which_set].name was not found;
@@ -3613,7 +3613,7 @@ const char *type;   /* panic, impossible, trickery */
 const char *reason; /* explanation */
 {
 #ifdef PANICLOG
-    FILE *lfile;
+    NHFILE *lfile;
     char buf[BUFSZ];
 
     if (!program_state.in_paniclog) {
@@ -3621,7 +3621,7 @@ const char *reason; /* explanation */
         lfile = fopen_datafile(PANICLOG, "a", TROUBLEPREFIX);
         if (lfile) {
 #ifdef PANICLOG_FMT2
-            (void) fprintf(lfile, "%ld %s: %s %s\n",
+            (void) nh_fprintf(lfile, "%ld %s: %s %s\n",
                            ubirthday, (plname ? plname : "(none)"),
                            type, reason);
 #else
@@ -3629,11 +3629,11 @@ const char *reason; /* explanation */
             int uid = getuid();
             char playmode = wizard ? 'D' : discover ? 'X' : '-';
 
-            (void) fprintf(lfile, "%s %08ld %06ld %d %c: %s %s\n",
+            (void) nh_fprintf(lfile, "%s %08ld %06ld %d %c: %s %s\n",
                            version_string(buf), yyyymmdd(now), hhmmss(now),
                            uid, playmode, type, reason);
 #endif /* !PANICLOG_FMT2 */
-            (void) fclose(lfile);
+            (void) nh_fclose(lfile);
         }
         program_state.in_paniclog = 0;
     }
@@ -3647,7 +3647,7 @@ const char *filenm;   /* ad hoc file name */
 const char *type;
 const char *reason;   /* explanation */
 {
-    FILE *lfile;
+    NHFILE *lfile;
     char fnbuf[BUFSZ];
 
     if (!filenm)
@@ -3657,8 +3657,8 @@ const char *reason;   /* explanation */
         Strcat(fnbuf, ".log");
     lfile = fopen_datafile(fnbuf, "a", TROUBLEPREFIX);
     if (lfile) {
-        (void) fprintf(lfile, "%s\n%s\n", type, reason);
-        (void) fclose(lfile);
+        (void) nh_fprintf(lfile, "%s\n%s\n", type, reason);
+        (void) nh_fclose(lfile);
     }
     return;
 }

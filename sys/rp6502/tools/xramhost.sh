@@ -33,6 +33,7 @@ grep -v '^#' "$TOOLS/../sources.txt" | grep . |
         'f="$SRC/{}"; [ -f "$OUT/msgsrc/{}" ] && f="$OUT/msgsrc/{}"; extra=""; case "{}" in src/monst.c) extra="-DRP6502_MONS_RAM -Dmons=rp6502_ram_mons";; src/objects.c) extra="-DRP6502_MONS_RAM -Dobjects=rp6502_ram_objects";; esac; o="$OUT/obj/$(basename {} .c).o"; $CC $CFLAGS $extra -c "$f" -o "$o"'
 $CC $CFLAGS -c "$TOOLS/../rp6502xram_host.c" -o "$OUT/obj/rp6502xram_host.o"
 $CC $CFLAGS -c "$TOOLS/../msgfetch.c" -o "$OUT/obj/msgfetch.o"
+$CC $CFLAGS -c "$TOOLS/../rp6502file.c" -o "$OUT/obj/rp6502file.o"
 # objects[] has no RAM copy here: the link gives the symbol the fake XRAM
 # address, so &objects[i] is an address that rpo_get() can map back.
 OBJS_ADDR=$(sed -n 's/^#define OBJS_XRAM_ADDR[[:space:]]*//p' "$SRC/include/xram.h")
