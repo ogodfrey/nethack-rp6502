@@ -237,8 +237,17 @@ Update after the native file layer (`c7f5f4ac6`) and the in-game help removal:
 - Host autoplay (seeds 2 and 3, wizard, 2000 turns, 900 s): no abort, 0
  impossible messages.
 
-Still open: a shortfall of about 45 KB. Feature removal or a bigger
-structural change is needed.
+- 8 KB overlay slots (`d7b3efc2e` splits, `afe920434` 16-bit IDs). The
+  overlay ID is now 16 bits, the descriptors are 4 bytes, and the packer makes
+  341 overlays with 16 descriptors per XRAM block. Link overflow falls to about
+  37.5 KB (`.noinit` 37,535 B), down from 45,471 B at 12 KB. The 16-bit runtime
+  is link-checked only and has not run on RP6502 hardware.
+- Split functions were checked with host autoplay (seeds 2 and 3, 2000 actions,
+  0 impossible messages). Splitting does not reduce resident RAM.
+
+Still open: about 37 KB of overflow. Structural work on `level` (6.7 KB),
+`rooms` (5.2 KB), `could_see` (3.4 KB) and `obufs` (3.1 KB) is needed, plus
+feature removal.
 
 Status: paused by the user. Open decision: remove features, or change the
 memory target.
