@@ -245,9 +245,15 @@ Update after the native file layer (`c7f5f4ac6`) and the in-game help removal:
 - Split functions were checked with host autoplay (seeds 2 and 3, 2000 actions,
   0 impossible messages). Splitting does not reduce resident RAM.
 
-Still open: about 37 KB of overflow. Structural work on `level` (6.7 KB),
-`rooms` (5.2 KB), `could_see` (3.4 KB) and `obufs` (3.1 KB) is needed, plus
-feature removal.
+- One 8 KB slot (`plan ... 8192 1`, 341 overlays, same runtime): `.noinit`
+  overflow falls to 29,087 B (from 37,535 B with 2 slots). Link-checked only.
+  The runtime evicts a pinned caller on a nested call and reloads it on return.
+  That is correct, but every cross-overlay call and return now reads from ROM.
+  Hardware cost is unmeasured.
+
+Still open: about 29 KB of overflow with one slot. Structural work on `level`
+(6.7 KB), `rooms` (5.2 KB), `could_see` (3.4 KB) and `obufs` (3.1 KB) is needed,
+plus feature removal.
 
 Status: paused by the user. Open decision: remove features, or change the
 memory target.
