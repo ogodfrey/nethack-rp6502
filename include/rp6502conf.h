@@ -59,6 +59,8 @@
 #include <time.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include "rp6502sort.h"
+#define qsort(b, n, s, c) rp6502_isort((b), (n), (s), (c))
 #ifdef RP6502_HOST
 #include <sys/types.h>
 #include <sys/stat.h>

@@ -158,11 +158,6 @@ E void FDECL(qsort, (genericptr_t, size_t, size_t,
 #endif
 #endif /* NeXT */
 
-#ifdef RP6502
-#include "rp6502sort.h"
-#define qsort(b, n, s, c) rp6502_isort((b), (n), (s), (c))
-#endif
-
 #ifndef __SASC_60
 #if !defined(AZTEC_50) && !defined(__GNUC__)
 /* may already be defined */
