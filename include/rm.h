@@ -619,7 +619,9 @@ typedef struct {
 #endif
 #ifndef MICROPORT_BUG
     struct obj *objects[COLNO][ROWNO];
+#ifndef RP6502_LEV_XRAM
     struct monst *monsters[COLNO][ROWNO];
+#endif
 #else
     struct obj *objects[1][ROWNO];
     char *yuk1[COLNO - 1][ROWNO];
@@ -664,6 +666,9 @@ void rpl_splm_clear(void);
 gbuf_entry rpg_get(int row, int col);
 void rpg_put(int row, int col, gbuf_entry e);
 void rpg_clear(void);
+struct monst *rpl_mon_get(int x, int y);
+void rpl_mon_put(int x, int y, struct monst *m);
+void rpl_mon_clear(void);
 #define lev_get(x, y) rpl_get((x), (y))
 #define lev_put(x, y, v) rpl_put((x), (y), (v))
 #define lst_get(x, y) rpl_lst_get((x), (y))
@@ -674,6 +679,8 @@ void rpg_clear(void);
 #define splm_clear() rpl_splm_clear()
 #define gb_get(row, col) rpg_get((row), (col))
 #define gb_put(row, col, e) rpg_put((row), (col), (e))
+#define mon_get(x, y) rpl_mon_get((x), (y))
+#define mon_put(x, y, m) rpl_mon_put((x), (y), (m))
 #else
 #define lev_get(x, y) (level.locations[(x)][(y)])
 #define lev_put(x, y, v) (level.locations[(x)][(y)] = (v))
@@ -689,6 +696,8 @@ extern schar lastseentyp[COLNO][ROWNO]; /* last seen/touched dungeon typ */
 /* gbuf is the display.c array, which is the only user. */
 #define gb_get(row, col) (gbuf[(row)][(col)])
 #define gb_put(row, col, e) (gbuf[(row)][(col)] = (e))
+#define mon_get(x, y) (level.monsters[(x)][(y)])
+#define mon_put(x, y, m) (level.monsters[(x)][(y)] = (m))
 #endif
 
 /*
@@ -709,27 +718,27 @@ extern schar lastseentyp[COLNO][ROWNO]; /* last seen/touched dungeon typ */
 /*
  * Macros for encapsulation of level.monsters references.
  */
-#define MON_AT(x, y) (level.monsters[x][y] != (struct monst *) 0)
+#define MON_AT(x, y) (mon_get(x, y) != (struct monst *) 0)
 #ifdef EXTRA_SANITY_CHECKS
 #define place_worm_seg(m, x, y) \
     do {                                                        \
-        if (level.monsters[x][y] && level.monsters[x][y] != m)  \
+        if (mon_get(x, y) && mon_get(x, y) != m)                \
             impossible("place_worm_seg over mon");              \
-        level.monsters[x][y] = m;                               \
+        mon_put(x, y, m);                                       \
     } while(0)
 #define remove_monster(x, y) \
     do {                                                \
-        if (!level.monsters[x][y])                      \
+        if (!mon_get(x, y))                             \
             impossible("no monster to remove");         \
-        level.monsters[x][y] = (struct monst *) 0;      \
+        mon_put(x, y, (struct monst *) 0);              \
     } while(0)
 #else
-#define place_worm_seg(m, x, y) level.monsters[x][y] = m
-#define remove_monster(x, y) level.monsters[x][y] = (struct monst *) 0
+#define place_worm_seg(m, x, y) mon_put(x, y, m)
+#define remove_monster(x, y) mon_put(x, y, (struct monst *) 0)
 #endif
-#define m_at(x, y) (MON_AT(x, y) ? level.monsters[x][y] : (struct monst *) 0)
+#define m_at(x, y) (MON_AT(x, y) ? mon_get(x, y) : (struct monst *) 0)
 #define m_buried_at(x, y) \
-    (MON_BURIED_AT(x, y) ? level.monsters[x][y] : (struct monst *) 0)
+    (MON_BURIED_AT(x, y) ? mon_get(x, y) : (struct monst *) 0)
 
 /* restricted movement, potential luck penalties */
 #define Sokoban level.flags.sokoban_rules

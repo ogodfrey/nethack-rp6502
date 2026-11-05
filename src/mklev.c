@@ -590,7 +590,7 @@ clear_level_structures()
              * initializations unconditionally.
              */
             level.objects[x][y] = (struct obj *) 0;
-            level.monsters[x][y] = (struct monst *) 0;
+            mon_put(x, y, (struct monst *) 0);
         }
     }
     level.objlist = (struct obj *) 0;

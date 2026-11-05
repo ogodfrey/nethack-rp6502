@@ -574,7 +574,7 @@ int mode;
 
         for (y = 0; y < ROWNO; y++)
             for (x = 0; x < COLNO; x++)
-                level.monsters[x][y] = 0;
+                mon_put(x, y, (struct monst *) 0);
         fmon = 0;
         ftrap = 0;
         fobj = level.buriedobjlist = billobjs = 0;

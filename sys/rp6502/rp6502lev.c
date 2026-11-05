@@ -8,6 +8,10 @@
 #include "hack.h"
 #include "vision.h"
 #include "xram.h"
+#include "permonst.h"
+#include "objclass.h"
+#include "pm.h"     /* NUMMONS */
+#include "onames.h" /* NUM_OBJECTS */
 #include <rp6502.h>
 
 /* Portal 0 without a call: set ADDR0, then each access to RW0 moves on by
@@ -225,4 +229,101 @@ rpv_planes_clear(void)
         ria_write(VIS_ADDR(LPT_XRAM_ADDR, r, 0), zero, sizeof zero);
         ria_write(VIS_ADDR(RPT_XRAM_ADDR, r, 0), zero, sizeof zero);
     }
+}
+
+/* The monsters grid (level.monsters[x][y], one struct monst pointer per cell)
+ * lives in the gaps the other XRAM tables leave (MON_P*_XRAM in xram.h). Each
+ * piece holds a run of whole columns, ROWNO pointers per column. */
+#define MON_COL_BYTES (ROWNO * sizeof(struct monst *))
+
+struct mon_piece {
+    unsigned base;      /* XRAM address of the piece */
+    unsigned first_col; /* first column the piece holds */
+    unsigned ncols;     /* number of columns it holds */
+};
+
+static const struct mon_piece mon_pieces[] = {
+    { MON_P1_XRAM, 0, 32 },
+    { MON_P2_XRAM, 32, 19 },
+    { MON_P3_XRAM, 51, 23 },
+    { MON_P4_XRAM, 74, 5 },
+    { MON_P5_XRAM, 79, 1 },
+};
+
+_Static_assert(32 + 19 + 23 + 5 + 1 == COLNO,
+               "the monsters grid pieces must hold every column");
+_Static_assert(MON_P1_XRAM + 32 * MON_COL_BYTES <= MONS_XRAM_ADDR,
+               "monsters grid piece 1 overlaps mons[] in XRAM");
+_Static_assert(MONS_XRAM_ADDR + (NUMMONS + 1) * sizeof(struct permonst)
+                   <= MON_P2_XRAM,
+               "mons[] overlaps monsters grid piece 2 in XRAM");
+_Static_assert(MON_P2_XRAM + 19 * MON_COL_BYTES <= OBJS_XRAM_ADDR,
+               "monsters grid piece 2 overlaps objects[] in XRAM");
+_Static_assert(OBJS_XRAM_ADDR + (NUM_OBJECTS + 1) * sizeof(struct objclass)
+                   <= MON_P4_XRAM,
+               "objects[] overlaps monsters grid piece 4 in XRAM");
+_Static_assert(MON_P4_XRAM + 5 * MON_COL_BYTES <= LEV_XRAM_ADDR,
+               "monsters grid piece 4 overlaps the level map in XRAM");
+_Static_assert(LEV_XRAM_ADDR + COLNO * ROWNO * sizeof(struct rm) <= MON_P5_XRAM,
+               "the level map overlaps monsters grid piece 5 in XRAM");
+_Static_assert(MON_P5_XRAM + MON_COL_BYTES <= LST_XRAM_ADDR,
+               "monsters grid piece 5 overlaps lastseentyp in XRAM");
+_Static_assert(RPT_XRAM_ADDR + ROWNO * COLNO <= MON_P3_XRAM,
+               "the vision right pointers overlap monsters grid piece 3");
+_Static_assert(MON_P3_XRAM + 23 * MON_COL_BYTES <= OVL_DESC_XRAM,
+               "monsters grid piece 3 overlaps the overlay descriptor in XRAM");
+
+/* Address of cell (x, y) in the monsters grid, or 0 if (x, y) is off the map. */
+static int
+mon_addr(int x, int y, unsigned *addr)
+{
+    unsigned i;
+
+    if ((unsigned) y >= ROWNO)
+        return 0;
+    for (i = 0; i < sizeof mon_pieces / sizeof mon_pieces[0]; i++) {
+        const struct mon_piece *p = &mon_pieces[i];
+        unsigned col = (unsigned) x - p->first_col;
+
+        if (col < p->ncols) {
+            *addr = p->base + col * MON_COL_BYTES
+                    + (unsigned) y * sizeof(struct monst *);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+struct monst *
+rpl_mon_get(int x, int y)
+{
+    struct monst *m = (struct monst *) 0;
+    unsigned addr;
+
+    if (mon_addr(x, y, &addr))
+        ria_read(&m, addr, sizeof m);
+    return m;
+}
+
+void
+rpl_mon_put(int x, int y, struct monst *m)
+{
+    unsigned addr;
+
+    if (mon_addr(x, y, &addr))
+        ria_write(addr, &m, sizeof m);
+}
+
+/* XRAM holds no defined data at power-up: zero the grid before the first
+ * level is made. */
+void
+rpl_mon_clear(void)
+{
+    static const unsigned char zero[MON_COL_BYTES];
+    int x;
+    unsigned addr;
+
+    for (x = 0; x < COLNO; x++)
+        if (mon_addr(x, 0, &addr))
+            ria_write(addr, zero, sizeof zero);
 }

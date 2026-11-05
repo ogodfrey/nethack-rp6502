@@ -251,9 +251,15 @@ Update after the native file layer (`c7f5f4ac6`) and the in-game help removal:
   That is correct, but every cross-overlay call and return now reads from ROM.
   Hardware cost is unmeasured.
 
-Still open: about 29 KB of overflow with one slot. Structural work on `level`
-(6.7 KB), `rooms` (5.2 KB), `could_see` (3.4 KB) and `obufs` (3.1 KB) is needed,
-plus feature removal.
+- The monsters pointer grid moved to XRAM in five column pieces (`MON_P1..P5`,
+  `rpl_mon_get/put/clear`). One-slot `.noinit` RAM falls to 90,523 B of 64,768 B
+  (139.77%), a saving of 3,332 B. Overflow is 25,755 B. Host XRAM harness
+  (checked accessors), autoplay seed 2, 2000 actions: 0 impossible messages,
+  0 out-of-range accessor aborts.
+
+Still open: about 25.8 KB of overflow with one slot. Structural work on `level`
+(3.4 KB of pointer grid left in `objects[][]`), `rooms` (5.2 KB), `could_see`
+(3.4 KB) and `obufs` (3.1 KB) is needed, plus feature removal.
 
 Status: paused by the user. Open decision: remove features, or change the
 memory target.

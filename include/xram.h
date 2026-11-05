@@ -4,16 +4,21 @@
  *
  * Layout (sizes from the tables, with the terminator record; rp6502xram.c
  * and rp6502lev.c check them at compile time):
- *   $0000-$0FFF  overlay directory, see ovlpack.py (8 bytes per overlay)
+ *   $0000-$0AA7  overlay directory, see ovlpack.py (341 overlays x 8 bytes)
+ *   $0AA8-$0FFF  monsters grid piece 1 (MON_P1_XRAM, free gap)
  *   $1000-$5DD7  mons[]     382 records x 52 bytes
+ *   $5DD8-$60FF  monsters grid piece 2 (MON_P2_XRAM, free gap)
  *   $6100-$8F1B  objects[]  454 records x 26 bytes
- *   $9000-$B79F  level map  80 x 21 cells x 6 bytes (see rm.h)
+ *   $8F1C-$8FFF  monsters grid piece 4 (MON_P4_XRAM, free gap)
+ *   $9000-$B75F  level map  80 x 21 cells x 6 bytes (see rm.h)
+ *   $B760-$B79F  monsters grid piece 5 (MON_P5_XRAM, free gap)
  *   $B7A0-$BE2F  lastseentyp  80 x 21 bytes (see rm.h)
  *   $BE30-$C4BF  SpLev_Map    80 x 21 bytes (sp_lev.c, see rm.h)
  *   $C4C0-$D86F  glyph buffer 21 x 80 entries (display.c, see rm.h)
  *   $D880-$DF0F  vision clear map 21 x 80 bytes (vision.c, vcl_*)
  *   $DF10-$E59F  LOS left pointers 21 x 80 bytes (vision.c, lpt_*)
  *   $E5A0-$EC2F  LOS right pointers 21 x 80 bytes (vision.c, rpt_*)
+ *   $EC30-$EFFF  monsters grid piece 3 (MON_P3_XRAM, free gap)
  *   $F000-$FFFF  overlay descriptor cache: 64 lines x 64 bytes, filled from
  *                nethack.dsc (see ovlpack.py, ovlload.c __ovl_dmiss)
  * The SDK does not reserve XRAM; a device (keyboard, sound, video) needs its
@@ -42,5 +47,15 @@
  * defaults).  The cache is 4 KB; OVL_DESC_XRAM must match the plan. */
 #define OVL_DESC_XRAM 0xF000
 #define OVL_DIR_XRAM 0x0000
+/* End of the overlay directory: 341 overlays x 8 bytes. Keep in step with
+ * the plan that ovlpack.py emits for the build. */
+#define OVL_DIR_END_XRAM 0x0AA8
+/* Monsters grid (level.monsters[][]): five pieces in the gaps left between
+ * the tables above. rp6502lev.c mon_pieces[] says which columns each holds. */
+#define MON_P1_XRAM OVL_DIR_END_XRAM
+#define MON_P2_XRAM 0x5DD8
+#define MON_P3_XRAM 0xEC30
+#define MON_P4_XRAM 0x8F1C
+#define MON_P5_XRAM 0xB760
 
 #endif /* RP6502_XRAM_H */

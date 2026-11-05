@@ -2004,7 +2004,7 @@ boolean ckloc;
                 fmt_ptr((genericptr_t) mon->data),
                 fmt_ptr((genericptr_t) &mons[NUMMONS]));
     } else if (ckloc && ptr == &mons[PM_LONG_WORM]
-               && level.monsters[mon->mx][mon->my] != mon) {
+               && mon_get(mon->mx, mon->my) != mon) {
         Sprintf(outbuf, "%s <%d,%d>",
                 pm_name(&mons[PM_LONG_WORM_TAIL]), mon->mx, mon->my);
     } else {

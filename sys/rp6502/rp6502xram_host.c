@@ -182,6 +182,28 @@ rpl_splm_clear(void)
     memset(rp6502_splm_image, 0, sizeof rp6502_splm_image);
 }
 
+static struct monst *rp6502_mon_image[COLNO][ROWNO];
+
+struct monst *
+rpl_mon_get(int x, int y)
+{
+    lev_check(x, y, "mon_get");
+    return rp6502_mon_image[x][y];
+}
+
+void
+rpl_mon_put(int x, int y, struct monst *m)
+{
+    lev_check(x, y, "mon_put");
+    rp6502_mon_image[x][y] = m;
+}
+
+void
+rpl_mon_clear(void)
+{
+    memset(rp6502_mon_image, 0, sizeof rp6502_mon_image);
+}
+
 static gbuf_entry rp6502_gbuf_image[ROWNO][COLNO];
 
 static void

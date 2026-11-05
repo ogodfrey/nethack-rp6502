@@ -764,7 +764,7 @@ int x, y;
                    mon->mstate, buf);
         return;
     }
-    if ((othermon = level.monsters[x][y]) != 0) {
+    if ((othermon = mon_get(x, y)) != 0) {
         describe_level(buf);
         monnm = minimal_monnam(mon, FALSE);
         othnm = (mon != othermon) ? minimal_monnam(othermon, TRUE) : "itself";
@@ -772,7 +772,7 @@ int x, y;
                    monnm, othnm, x, y, othermon->mstate, mon->mstate, buf);
     }
     mon->mx = x, mon->my = y;
-    level.monsters[x][y] = mon;
+    mon_put(x, y, mon);
     mon->mstate &= ~(MON_OFFMAP | MON_MIGRATING | MON_LIMBO | MON_BUBBLEMOVE
                      | MON_ENDGAME_FREE | MON_ENDGAME_MIGR);
 }

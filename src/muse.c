@@ -460,7 +460,7 @@ struct monst *mtmp;
                or some other monster is there */
             if ((xx == u.ux && yy == u.uy)
                 || (xx != x && yy != y && !diag_ok)
-                || (level.monsters[xx][yy] && !(xx == x && yy == y)))
+                || (mon_get(xx, yy) && !(xx == x && yy == y)))
                 continue;
             /* skip if there's no trap or can't/won't move onto trap */
             if ((t = t_at(xx, yy)) == 0
@@ -1572,7 +1572,7 @@ struct monst *mtmp;
             for (yy = y - 1; yy <= y + 1; yy++)
                 if (isok(xx, yy) && (xx != u.ux || yy != u.uy)
                     && (diag_ok || xx == x || yy == y)
-                    && ((xx == x && yy == y) || !level.monsters[xx][yy]))
+                    && ((xx == x && yy == y) || !mon_get(xx, yy)))
                     if ((t = t_at(xx, yy)) != 0
                         && (ignore_boulders || !sobj_at(BOULDER, xx, yy))
                         && !onscary(xx, yy, mtmp)) {
