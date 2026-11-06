@@ -329,8 +329,15 @@ VA_DECL(const char *, s)
 unsigned long
 sys_random_seed()
 {
-    unsigned long seed = (unsigned long) time((time_t *) 0);
+    unsigned long seed;
+#ifdef RP6502_HOST
+    /* NETHACK_RNG_SEED fixes the dungeon so host runs can be compared. */
+    const char *fixed = getenv("NETHACK_RNG_SEED");
 
+    if (fixed && *fixed)
+        return (unsigned long) strtoul(fixed, (char **) 0, 0);
+#endif
+    seed = (unsigned long) time((time_t *) 0);
     seed ^= (unsigned long) clock() << 8;
 #ifdef RP6502_HOST
     seed ^= (unsigned long) getpid() << 16;
