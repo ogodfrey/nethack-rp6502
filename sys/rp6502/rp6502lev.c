@@ -64,6 +64,9 @@ _Static_assert(RPT_XRAM_ADDR + ROWNO * COLNO <= OVL_DESC_XRAM,
 _Static_assert(GB_XRAM_ADDR + GB_XRAM_BYTES
                    <= OVL_DESC_XRAM,
                "the glyph buffer overlaps the overlay descriptor in XRAM");
+_Static_assert(GB_XRAM_ADDR + GB_XRAM_BYTES <= CS_XRAM_ADDR
+                   && CS_XRAM_ADDR + 2 * ROWNO * COLNO <= VCL_XRAM_ADDR,
+               "the could_see planes overlap their neighbours in XRAM");
 
 #define LEV_ADDR(x, y) \
     ((unsigned) (LEV_XRAM_ADDR + ((x) * ROWNO + (y)) * sizeof(struct rm)))
@@ -216,6 +219,34 @@ rpv_planes_clear(void)
         ria_write(VIS_ADDR(LPT_XRAM_ADDR, r, 0), zero, sizeof zero);
         ria_write(VIS_ADDR(RPT_XRAM_ADDR, r, 0), zero, sizeof zero);
     }
+}
+
+/* could_see planes: vision.c passes a flat index, plane * ROWNO * COLNO +
+ * r * COLNO + c, so the planes are one contiguous byte array. */
+char
+rpv_cs_get(int idx)
+{
+    char v;
+
+    ria_read(&v, (unsigned) (CS_XRAM_ADDR + idx), 1);
+    return v;
+}
+
+void
+rpv_cs_put(int idx, char v)
+{
+    ria_write((unsigned) (CS_XRAM_ADDR + idx), &v, 1);
+}
+
+void
+rpv_cs_clear(int plane)
+{
+    static const unsigned char zero[COLNO];
+    int r;
+
+    for (r = 0; r < ROWNO; r++)
+        ria_write((unsigned) (CS_XRAM_ADDR + plane + r * COLNO), zero,
+                  sizeof zero);
 }
 
 /* The monsters grid (level.monsters[x][y], one struct monst pointer per cell)

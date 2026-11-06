@@ -216,7 +216,7 @@ moverock()
                        the pit will temporarily be seen even
                        if this is one among multiple boulders */
                     if (!Blind)
-                        viz_array[ry][rx] |= IN_SIGHT;
+                        viz_put(rx, ry, viz_get(rx, ry) | IN_SIGHT);
                     if (!flooreffects(otmp, rx, ry, "fall")) {
                         place_object(otmp, rx, ry);
                     }

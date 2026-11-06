@@ -80,7 +80,7 @@ boolean waslit, rockit;
         ({ int _lv = ((rockit ? FALSE : TRUE)); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.waslit = _lv; lev_put(_lx, _ly, _lr); _lr.waslit; });
     ({ int _lv = (FALSE); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.horizontal = _lv; lev_put(_lx, _ly, _lr); _lr.horizontal; });
     /* short-circuit vision recalc */
-    viz_array[y][x] = (dist < 3) ? (IN_SIGHT | COULD_SEE) : COULD_SEE;
+    viz_put(x, y, (dist < 3) ? (IN_SIGHT | COULD_SEE) : COULD_SEE);
     ({ int _lv = ((rockit ? STONE : ROOM)); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.typ = _lv; lev_put(_lx, _ly, _lr); _lr.typ; }); /* flags set via doormask above */
     if (dist >= 3)
         impossible("mkcavepos called with dist %d", dist);

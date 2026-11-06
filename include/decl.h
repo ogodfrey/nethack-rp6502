@@ -341,7 +341,7 @@ E const char *materialnm[];
 
 /* Vision */
 E NEARDATA boolean vision_full_recalc; /* TRUE if need vision recalc */
-E NEARDATA char **viz_array;           /* could see/in sight row pointers */
+E NEARDATA int viz_array;           /* could see/in sight plane base */
 
 /* Window system stuff */
 E NEARDATA winid WIN_MESSAGE;

@@ -1475,7 +1475,7 @@ int how;
         /* count the points for artifacts */
         artifact_score(invent, TRUE, endwin);
 
-        viz_array[0][0] |= IN_SIGHT; /* need visibility for naming */
+        viz_put(0, 0, viz_get(0, 0) | IN_SIGHT); /* need visibility for naming */
         mtmp = mydogs;
         Strcpy(pbuf, "You");
         if (mtmp || Schroedingers_cat) {

@@ -257,9 +257,17 @@ Update after the native file layer (`c7f5f4ac6`) and the in-game help removal:
   (checked accessors), autoplay seed 2, 2000 actions: 0 impossible messages,
   0 out-of-range accessor aborts.
 
-Still open: about 25.8 KB of overflow with one slot. Structural work on `level`
-(3.4 KB of pointer grid left in `objects[][]`), `rooms` (5.2 KB), `could_see`
-(3.4 KB) and `obufs` (3.1 KB) is needed, plus feature removal.
+- Packed XRAM tables (`rp6502pack.h`): `lastseentyp` uses 6-bit packing
+  (MAX_TYPE is 36, so 4 bits is not enough), SpLev_Map uses bits, and the
+  glyph buffer uses 2 B per entry. Frees about 3.6 KB of XRAM. Host
+  round-trip test: 5,040 checks, 0 bad.
+- could_see moved to XRAM ($CA7E–$D79D, `rpv_cs_get/put`). One-slot RAM falls
+  to 87,192 B of 64,768 B (134.62%). Overflow is 22,424 B, down from 25,755 B.
+  The vision and light code now uses accessors (`cs_get`/`cs_put`).
+
+Still open: about 22.4 KB of overflow with one slot. Structural work on `level`
+(3.4 KB of pointer grid left in `objects[][]`), `rooms` (5.2 KB) and `obufs`
+(3.1 KB) is needed, plus feature removal.
 
 Status: paused by the user. Open decision: remove features, or change the
 memory target.

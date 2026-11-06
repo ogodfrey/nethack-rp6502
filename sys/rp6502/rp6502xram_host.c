@@ -308,4 +308,36 @@ rpv_planes_clear(void)
     memset(rp6502_lpt_image, 0, sizeof rp6502_lpt_image);
     memset(rp6502_rpt_image, 0, sizeof rp6502_rpt_image);
 }
+
+static char rp6502_cs_image[2 * ROWNO * COLNO];
+
+static void
+cs_check(int idx, const char *what)
+{
+    if (idx < 0 || idx >= 2 * ROWNO * COLNO) {
+        fprintf(stderr, "%s: could_see index %d is outside the planes\n", what,
+                idx);
+        abort();
+    }
+}
+
+char
+rpv_cs_get(int idx)
+{
+    cs_check(idx, "cs_get");
+    return rp6502_cs_image[idx];
+}
+
+void
+rpv_cs_put(int idx, char v)
+{
+    cs_check(idx, "cs_put");
+    rp6502_cs_image[idx] = v;
+}
+
+void
+rpv_cs_clear(int plane)
+{
+    memset(rp6502_cs_image + plane, 0, ROWNO * COLNO);
+}
 #endif /* RP6502_LEV_XRAM */

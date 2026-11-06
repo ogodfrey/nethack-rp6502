@@ -1346,9 +1346,9 @@ struct obj *sobj; /* scroll--actually fake spellbook--object */
      */
 
     /* if hero is engulfed, show engulfer at <u.ux,u.uy> */
-    save_viz_uyux = viz_array[u.uy][u.ux];
+    save_viz_uyux = viz_get(u.ux, u.uy);
     if (u.uswallow)
-        viz_array[u.uy][u.ux] |= IN_SIGHT; /* <x,y> are reversed to [y][x] */
+        viz_put(u.ux, u.uy, viz_get(u.ux, u.uy) | IN_SIGHT); /* <x,y> are reversed to [y][x] */
     save_EDetect_mons = EDetect_monsters;
     /* for skilled spell, getpos() scanning of the map will display all
        monsters within range; otherwise, "unseen creature" will be shown */
@@ -1406,7 +1406,7 @@ struct obj *sobj; /* scroll--actually fake spellbook--object */
     }
     reconstrain_map();
     EDetect_monsters = save_EDetect_mons;
-    viz_array[u.uy][u.ux] = save_viz_uyux;
+    viz_put(u.ux, u.uy, save_viz_uyux);
 
     /* replace monsters with remembered,unseen monster, then run
        see_monsters() to update visible ones and warned-of ones */

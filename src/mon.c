@@ -3213,10 +3213,10 @@ struct monst *mon;
     if ((is_hider(mon->data) || hider_under)
         && !(mon->mundetected || M_AP_TYPE(mon))) {
         xchar x = mon->mx, y = mon->my;
-        char save_viz = viz_array[y][x];
+        char save_viz = viz_get(x, y);
 
         /* override vision, forcing hero to be unable to see monster's spot */
-        viz_array[y][x] &= ~(IN_SIGHT | COULD_SEE);
+        viz_put(x, y, viz_get(x, y) & ~(IN_SIGHT | COULD_SEE));
         if (is_hider(mon->data))
             (void) restrap(mon);
         /* try again if mimic missed its 1/3 chance to hide */
@@ -3224,7 +3224,7 @@ struct monst *mon;
             (void) restrap(mon);
         if (hider_under)
             (void) hideunder(mon);
-        viz_array[y][x] = save_viz;
+        viz_put(x, y, save_viz);
     }
 }
 

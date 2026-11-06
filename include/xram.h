@@ -16,7 +16,8 @@
  *   $BC8C-$BD5D  SpLev_Map    80 x 21 cells, 1 bit each (sp_lev.c, rp6502pack.h)
  *   $BD5E-$CA7D  glyph buffer 21 x 80 entries, 2 bytes each (display.c,
  *                rp6502pack.h)
- *   $CA7E-$D87F  free
+ *   $CA7E-$D79D  could_see planes 2 x 21 x 80 bytes (vision.c, cs_*)
+ *   $D79E-$D87F  free
  *   $D880-$DF0F  vision clear map 21 x 80 bytes (vision.c, vcl_*)
  *   $DF10-$E59F  LOS left pointers 21 x 80 bytes (vision.c, lpt_*)
  *   $E5A0-$EC2F  LOS right pointers 21 x 80 bytes (vision.c, rpt_*)
@@ -41,6 +42,8 @@
 #define SPLM_XRAM_ADDR 0xBC8C
 /* Glyph buffer of the map window (display.c gbuf), 2 bytes per entry. */
 #define GB_XRAM_ADDR 0xBD5E
+/* could_see planes (vision.c), two planes of ROWNO x COLNO bytes. */
+#define CS_XRAM_ADDR 0xCA7E
 /* Vision planes (vision.c), one byte per cell. */
 #define VCL_XRAM_ADDR 0xD880
 #define LPT_XRAM_ADDR 0xDF10

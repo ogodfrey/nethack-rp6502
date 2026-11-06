@@ -75,10 +75,24 @@ char *viz_rmin, *viz_rmax; /* current vision cs bounds */
 
 /*------ local variables ------*/
 
-static char could_see[2][ROWNO][COLNO]; /* vision work space */
-static char *cs_rows0[ROWNO], *cs_rows1[ROWNO];
 static char cs_rmin0[ROWNO], cs_rmax0[ROWNO];
 static char cs_rmin1[ROWNO], cs_rmax1[ROWNO];
+
+/* The could_see planes. Plane 0 starts at index 0 and plane 1 at
+ * ROWNO*COLNO; the cell (x, y) of a plane is at base + y*COLNO + x. With
+ * RP6502_LEV_XRAM the planes are in XRAM (rp6502lev.c, rp6502xram_host.c);
+ * otherwise viz_cs (see vision.h) is the RAM copy. */
+#define CS_PLANE1 (ROWNO * COLNO)
+#define cs_at(b, y, x) ((b) + (y) * COLNO + (x))
+#ifndef RP6502_LEV_XRAM
+char viz_cs[2 * ROWNO * COLNO];
+#define cs_planes_clear() memset((genericptr_t) viz_cs, 0, sizeof viz_cs)
+#define cs_plane_clear(b) \
+    memset((genericptr_t) (viz_cs + (b)), 0, ROWNO * COLNO)
+#else
+#define cs_planes_clear() (rpv_cs_clear(0), rpv_cs_clear(CS_PLANE1))
+#define cs_plane_clear(b) rpv_cs_clear(b)
+#endif
 
 /* The clear/blocked map and the LOS helpers. With RP6502_LEV_XRAM they live
  * in XRAM (rp6502lev.c, rp6502xram_host.c); the accessors have the same
@@ -111,11 +125,11 @@ static char right_ptrs[ROWNO][COLNO];
 STATIC_DCL void FDECL(fill_point, (int, int));
 STATIC_DCL void FDECL(dig_point, (int, int));
 STATIC_DCL void NDECL(view_init);
-STATIC_DCL void FDECL(view_from, (int, int, char **, char *, char *, int,
+STATIC_DCL void FDECL(view_from, (int, int, int, char *, char *, int,
                                   void (*)(int, int, genericptr_t),
                                   genericptr_t));
-STATIC_DCL void FDECL(get_unused_cs, (char ***, char **, char **));
-STATIC_DCL void FDECL(rogue_vision, (char **, char *, char *));
+STATIC_DCL void FDECL(get_unused_cs, (int *, char **, char **));
+STATIC_DCL void FDECL(rogue_vision, (int, char *, char *));
 
 /* Macro definitions that I can't find anywhere. */
 #define sign(z) ((z) < 0 ? -1 : ((z) ? 1 : 0))
@@ -132,22 +146,15 @@ STATIC_DCL void FDECL(rogue_vision, (char **, char *, char *));
 void
 vision_init()
 {
-    int i;
-
-    /* Set up the pointers. */
-    for (i = 0; i < ROWNO; i++) {
-        cs_rows0[i] = could_see[0][i];
-        cs_rows1[i] = could_see[1][i];
-    }
     vis_planes_clear();
 
-    /* Start out with cs0 as our current array */
-    viz_array = cs_rows0;
+    /* Start out with plane 0 as our current array */
+    viz_array = 0;
     viz_rmin = cs_rmin0;
     viz_rmax = cs_rmax0;
 
     vision_full_recalc = 0;
-    (void) memset((genericptr_t) could_see, 0, sizeof(could_see));
+    cs_planes_clear();
 
     /* Initialize the vision algorithm (currently C or D). */
     view_init();
@@ -210,12 +217,12 @@ vision_reset()
     int y;
     register int x, i, dig_left, block;
 
-    /* Start out with cs0 as our current array */
-    viz_array = cs_rows0;
+    /* Start out with plane 0 as our current array */
+    viz_array = 0;
     viz_rmin = cs_rmin0;
     viz_rmax = cs_rmax0;
 
-    (void) memset((genericptr_t) could_see, 0, sizeof(could_see));
+    cs_planes_clear();
 
     /* Reset the pointers and clear so that we have a "full" dungeon. */
     vis_planes_clear();
@@ -266,19 +273,19 @@ vision_reset()
  * to the unused vision work area.
  */
 STATIC_OVL void
-get_unused_cs(rows, rmin, rmax)
-char ***rows;
+get_unused_cs(base, rmin, rmax)
+int *base;
 char **rmin, **rmax;
 {
     register int row;
     register char *nrmin, *nrmax;
 
-    if (viz_array == cs_rows0) {
-        *rows = cs_rows1;
+    if (viz_array == 0) {
+        *base = CS_PLANE1;
         *rmin = cs_rmin1;
         *rmax = cs_rmax1;
     } else {
-        *rows = cs_rows0;
+        *base = 0;
         *rmin = cs_rmin0;
         *rmax = cs_rmax0;
     }
@@ -287,8 +294,7 @@ char **rmin, **rmax;
     nrmin = *rmin;
     nrmax = *rmax;
 
-    (void) memset((genericptr_t) * *rows, 0,
-                  ROWNO * COLNO);       /* we see nothing */
+    cs_plane_clear(*base);              /* we see nothing */
     for (row = 0; row < ROWNO; row++) { /* set row min & max */
         *nrmin++ = COLNO - 1;
         *nrmax++ = 0;
@@ -309,7 +315,7 @@ char **rmin, **rmax;
  */
 STATIC_OVL void
 rogue_vision(next, rmin, rmax)
-char **next; /* could_see array pointers */
+int next; /* could_see plane base */
 char *rmin, *rmax;
 {
     int rnum = lev_get(u.ux, u.uy).roomno - ROOMOFFSET; /* no SHARED... */
@@ -325,10 +331,10 @@ char *rmin, *rmax;
 
             for (zx = start; zx <= stop; zx++) {
                 if (rooms[rnum].rlit) {
-                    next[zy][zx] = COULD_SEE | IN_SIGHT;
+                    cs_put(cs_at(next, zy, zx), COULD_SEE | IN_SIGHT);
                     ({ int _lv = (SVALL); int _lx = (zx), _ly = (zy); struct rm _lr = lev_get(_lx, _ly); _lr.seenv = _lv; lev_put(_lx, _ly, _lr); _lr.seenv; }); /* see the walls */
                 } else
-                    next[zy][zx] = COULD_SEE;
+                    cs_put(cs_at(next, zy, zx), COULD_SEE);
             }
         }
     }
@@ -347,7 +353,7 @@ char *rmin, *rmax;
             rmax[zy] = xhi;
 
         for (zx = xlo; zx <= xhi; zx++) {
-            next[zy][zx] = COULD_SEE | IN_SIGHT;
+            cs_put(cs_at(next, zy, zx), COULD_SEE | IN_SIGHT);
             /*
              * Yuck, update adjacent non-diagonal positions when in a doorway.
              * We need to do this to catch the case when we first step into
@@ -514,10 +520,10 @@ void
 vision_recalc(control)
 int control;
 {
-    char **temp_array; /* points to the old vision array */
-    char **next_array; /* points to the new vision array */
-    char *next_row;    /* row pointer for the new array */
-    char *old_row;     /* row pointer for the old array */
+    int temp_array;    /* base index of the old vision array */
+    int next_array;    /* base index of the new vision array */
+    int next_row;      /* row base index for the new array */
+    int old_row;       /* row base index for the old array */
     char *next_rmin;   /* min pointer for the new array */
     char *next_rmax;   /* max pointer for the new array */
     char *ranges;      /* circle ranges -- used for xray & night vision */
@@ -570,14 +576,14 @@ int control;
         viz_array = next_array;
 
         for (row = 0; row < ROWNO; row++) {
-            old_row = temp_array[row];
+            old_row = temp_array + row * COLNO;
 
             /* Find the min and max positions on the row. */
             start = min(viz_rmin[row], next_rmin[row]);
             stop = max(viz_rmax[row], next_rmax[row]);
 
             for (col = start; col <= stop; col++)
-                if (old_row[col] & IN_SIGHT)
+                if (cs_get(old_row + col) & IN_SIGHT)
                     newsym(col, row);
         }
 
@@ -603,7 +609,7 @@ int control;
 
                     next_rmin[row] = min(next_rmin[row], col);
                     next_rmax[row] = max(next_rmax[row], col);
-                    next_array[row][col] = IN_SIGHT | COULD_SEE;
+                    cs_put(cs_at(next_array, row, col), IN_SIGHT | COULD_SEE);
                 }
 
         /* if in a pit, just update for immediate locations */
@@ -616,10 +622,10 @@ int control;
 
                 next_rmin[row] = max(0, u.ux - 1);
                 next_rmax[row] = min(COLNO - 1, u.ux + 1);
-                next_row = next_array[row];
+                next_row = next_array + row * COLNO;
 
                 for (col = next_rmin[row]; col <= next_rmax[row]; col++)
-                    next_row[col] = IN_SIGHT | COULD_SEE;
+                    cs_put(next_row + col, IN_SIGHT | COULD_SEE);
             }
         } else
             view_from(u.uy, u.ux, next_array, next_rmin, next_rmax, 0,
@@ -640,14 +646,14 @@ int control;
                     if (row >= ROWNO)
                         break;
                     dy = v_abs(u.uy - row);
-                    next_row = next_array[row];
+                    next_row = next_array + row * COLNO;
 
                     start = max(0, u.ux - ranges[dy]);
                     stop = min(COLNO - 1, u.ux + ranges[dy]);
 
                     for (col = start; col <= stop; col++) {
-                        char old_row_val = next_row[col];
-                        next_row[col] |= IN_SIGHT;
+                        char old_row_val = cs_get(next_row + col);
+                        cs_put(next_row + col, old_row_val | IN_SIGHT);
                         oldseenv = lev_get(col, row).seenv;
                         ({ int _lv = (SVALL); int _lx = (col), _ly = (row); struct rm _lr = lev_get(_lx, _ly); _lr.seenv = _lv; lev_put(_lx, _ly, _lr); _lr.seenv; }); /* see all! */
                         /* Update if previously not in sight or new angle. */
@@ -660,7 +666,8 @@ int control;
                 }
 
             } else { /* range is 0 */
-                next_array[u.uy][u.ux] |= IN_SIGHT;
+                cs_put(cs_at(next_array, u.uy, u.ux),
+                       cs_get(cs_at(next_array, u.uy, u.ux)) | IN_SIGHT);
                 ({ int _lv = (SVALL); int _lx = (u.ux), _ly = (u.uy); struct rm _lr = lev_get(_lx, _ly); _lr.seenv = _lv; lev_put(_lx, _ly, _lr); _lr.seenv; });
                 next_rmin[u.uy] = min(u.ux, next_rmin[u.uy]);
                 next_rmax[u.uy] = max(u.ux, next_rmax[u.uy]);
@@ -669,7 +676,8 @@ int control;
 
         if (has_night_vision && u.xray_range < u.nv_range) {
             if (!u.nv_range) { /* range is 0 */
-                next_array[u.uy][u.ux] |= IN_SIGHT;
+                cs_put(cs_at(next_array, u.uy, u.ux),
+                       cs_get(cs_at(next_array, u.uy, u.ux)) | IN_SIGHT);
                 ({ int _lv = (SVALL); int _lx = (u.ux), _ly = (u.uy); struct rm _lr = lev_get(_lx, _ly); _lr.seenv = _lv; lev_put(_lx, _ly, _lr); _lr.seenv; });
                 next_rmin[u.uy] = min(u.ux, next_rmin[u.uy]);
                 next_rmax[u.uy] = max(u.ux, next_rmax[u.uy]);
@@ -683,14 +691,15 @@ int control;
                     if (row >= ROWNO)
                         break;
                     dy = v_abs(u.uy - row);
-                    next_row = next_array[row];
+                    next_row = next_array + row * COLNO;
 
                     start = max(0, u.ux - ranges[dy]);
                     stop = min(COLNO - 1, u.ux + ranges[dy]);
 
                     for (col = start; col <= stop; col++)
-                        if (next_row[col])
-                            next_row[col] |= IN_SIGHT;
+                        if (cs_get(next_row + col))
+                            cs_put(next_row + col,
+                                   cs_get(next_row + col) | IN_SIGHT);
 
                     next_rmin[row] = min(start, next_rmin[row]);
                     next_rmax[row] = max(stop, next_rmax[row]);
@@ -728,8 +737,8 @@ int control;
     for (row = 0; row < ROWNO; row++) {
         dy = u.uy - row;
         dy = sign(dy);
-        next_row = next_array[row];
-        old_row = temp_array[row];
+        next_row = next_array + row * COLNO;
+        old_row = temp_array + row * COLNO;
 
         /* Find the min and max positions on the row. */
         start = min(viz_rmin[row], next_rmin[row]);
@@ -742,7 +751,7 @@ int control;
             struct rm lcell = lev_get(col, row);
             register struct rm *lev = &lcell;
 
-            if (next_row[col] & IN_SIGHT) {
+            if (cs_get(next_row + col) & IN_SIGHT) {
                 /*
                  * We see this position because of night- or xray-vision.
                  */
@@ -752,11 +761,11 @@ int control;
                 lev_put(col, row, lcell);
 
                 /* Update pos if previously not in sight or new angle. */
-                if (!(old_row[col] & IN_SIGHT) || oldseenv != lev->seenv)
+                if (!(cs_get(old_row + col) & IN_SIGHT) || oldseenv != lev->seenv)
                     newsym(col, row);
 
-            } else if ((next_row[col] & COULD_SEE)
-                     && (lev->lit || (next_row[col] & TEMP_LIT))) {
+            } else if ((cs_get(next_row + col) & COULD_SEE)
+                     && (lev->lit || (cs_get(next_row + col) & TEMP_LIT))) {
                 /*
                  * We see this position because it is lit.
                  */
@@ -772,8 +781,8 @@ int control;
                     dx = u.ux - col;
                     dx = sign(dx);
                     if (lev_get(col + dx, row + dy).lit
-                        || next_array[row + dy][col + dx] & TEMP_LIT) {
-                        next_row[col] |= IN_SIGHT; /* we see it */
+                        || cs_get(cs_at(next_array, row + dy, col + dx)) & TEMP_LIT) {
+                        cs_put(next_row + col, cs_get(next_row + col) | IN_SIGHT); /* we see it */
 
                         oldseenv = lev->seenv;
                         lev->seenv |= new_angle(lev, sv, row, col);
@@ -781,24 +790,24 @@ int control;
 
                         /* Update pos if previously not in sight or new
                          * angle.*/
-                        if (!(old_row[col] & IN_SIGHT)
+                        if (!(cs_get(old_row + col) & IN_SIGHT)
                             || oldseenv != lev->seenv)
                             newsym(col, row);
                     } else
                         goto not_in_sight; /* we don't see it */
 
                 } else {
-                    next_row[col] |= IN_SIGHT; /* we see it */
+                    cs_put(next_row + col, cs_get(next_row + col) | IN_SIGHT); /* we see it */
 
                     oldseenv = lev->seenv;
                     lev->seenv |= new_angle(lev, sv, row, col);
                     lev_put(col, row, lcell);
 
                     /* Update pos if previously not in sight or new angle. */
-                    if (!(old_row[col] & IN_SIGHT) || oldseenv != lev->seenv)
+                    if (!(cs_get(old_row + col) & IN_SIGHT) || oldseenv != lev->seenv)
                         newsym(col, row);
                 }
-            } else if ((next_row[col] & COULD_SEE) && lev->waslit) {
+            } else if ((cs_get(next_row + col) & COULD_SEE) && lev->waslit) {
                 /*
                  * If we make it here, the hero _could see_ the location,
                  * but doesn't see it (location is not lit).
@@ -825,9 +834,9 @@ int control;
              */
             } else {
             not_in_sight:
-                if ((old_row[col] & IN_SIGHT)
-                    || ((next_row[col] & COULD_SEE)
-                        ^ (old_row[col] & COULD_SEE)))
+                if ((cs_get(old_row + col) & IN_SIGHT)
+                        || ((cs_get(next_row + col) & COULD_SEE)
+                            ^ (cs_get(old_row + col) & COULD_SEE)))
                     newsym(col, row);
             }
 
@@ -871,7 +880,7 @@ int x, y;
      * was out of night-vision range of the hero.  Suddenly the hero should
      * see the lit room.
      */
-    if (viz_array[y][x])
+    if (viz_get(x, y))
         vision_full_recalc = 1;
 }
 
@@ -888,7 +897,7 @@ int x, y;
 
     /* recalc light sources here? */
 
-    if (viz_array[y][x])
+    if (viz_get(x, y))
         vision_full_recalc = 1;
 }
 
@@ -1116,7 +1125,7 @@ int row, col;
 static int start_row;
 static int start_col;
 static int step;
-static char **cs_rows;
+static int cs_rows;
 static char *cs_left;
 static char *cs_right;
 
@@ -1136,7 +1145,7 @@ static genericptr_t varg;
  * The last three macros depend on having local pointers row_min, row_max,
  * and rowp being set correctly.
  */
-#define set_cs(rowp, col) (rowp[col] = COULD_SEE)
+#define set_cs(rowp, col) cs_put((rowp) + (col), COULD_SEE)
 #define good_row(z) ((z) >= 0 && (z) < ROWNO)
 #define set_min(z)      \
     if (*row_min > (z)) \
@@ -1746,7 +1755,7 @@ int right_mark;     /* right mark of previous row */
 char *limits;       /* points at range limit for current row, or NULL */
 {
     register int i;
-    register char *rowp = NULL;
+    register int rowp = 0;
     int hit_stone = 0;
     int left_shadow, right_shadow, loc_right;
     int lblock_col; /* local block column (current row) */
@@ -1758,7 +1767,7 @@ char *limits;       /* points at range limit for current row, or NULL */
     nrow = row + step;
     deeper = good_row(nrow) && (!limits || (*limits >= *(limits + 1)));
     if (!vis_func) {
-        rowp = cs_rows[row];
+        rowp = cs_rows + row * COLNO;
         row_min = &cs_left[row];
         row_max = &cs_right[row];
     }
@@ -2024,7 +2033,7 @@ int right;          /* right mark of the previous row */
 char *limits;
 {
     register int i;
-    register char *rowp = NULL;
+    register int rowp = 0;
     int hit_stone = 0;
     int left_shadow, right_shadow, loc_left;
     int lblock_col; /* local block column (current row) */
@@ -2036,7 +2045,7 @@ char *limits;
     nrow = row + step;
     deeper = good_row(nrow) && (!limits || (*limits >= *(limits + 1)));
     if (!vis_func) {
-        rowp = cs_rows[row];
+        rowp = cs_rows + row * COLNO;
         row_min = &cs_left[row];
         row_max = &cs_right[row];
     }
@@ -2219,14 +2228,14 @@ char *limits;
 STATIC_OVL void
 view_from(srow, scol, loc_cs_rows, left_most, right_most, range, func, arg)
 int srow, scol;               /* source row and column */
-char **loc_cs_rows;           /* could_see array (row pointers) */
+int loc_cs_rows;              /* could_see plane base */
 char *left_most, *right_most; /* limits of what could be seen */
 int range;                    /* 0 if unlimited */
 void FDECL((*func), (int, int, genericptr_t));
 genericptr_t arg;
 {
     register int i;
-    char *rowp;
+    int rowp;
     int nrow, left, right, left_row, right_row;
     char *limits;
 
@@ -2269,7 +2278,7 @@ genericptr_t arg;
             (*func)(i, srow, arg);
     } else {
         /* Row optimization */
-        rowp = cs_rows[srow];
+        rowp = cs_rows + srow * COLNO;
 
         /* We know that we can see our row. */
         for (i = left; i <= right; i++)
@@ -2338,7 +2347,7 @@ char *limits;   /* points at range limit for current row, or NULL */
     int deeper;                 /* if TRUE, call self as needed */
     int result;                 /* set by q?_path() */
     register int i;             /* loop counter */
-    register char *rowp = NULL; /* row optimization */
+    register int rowp = 0; /* row optimization */
     char *row_min = NULL;       /* left most  [used by macro set_min()] */
     char *row_max = NULL;       /* right most [used by macro set_max()] */
     int lim_max;                /* right most limit of circle */
@@ -2352,7 +2361,7 @@ char *limits;   /* points at range limit for current row, or NULL */
      */
     deeper = good_row(nrow) && (!limits || (*limits >= *(limits + 1)));
     if (!vis_func) {
-        rowp = cs_rows[row]; /* optimization */
+        rowp = cs_rows + row * COLNO; /* optimization */
         row_min = &cs_left[row];
         row_max = &cs_right[row];
     }
@@ -2524,18 +2533,19 @@ char *limits;
 {
     int left, left_edge, nrow, deeper, result;
     register int i;
-    register char *rowp = NULL;
+    register int rowp = 0;
     char *row_min = NULL;
     char *row_max = NULL;
     int lim_min;
 
 #ifdef GCC_WARN
-    rowp = row_min = row_max = 0;
+    rowp = 0;
+    row_min = row_max = 0;
 #endif
     nrow = row + step;
     deeper = good_row(nrow) && (!limits || (*limits >= *(limits + 1)));
     if (!vis_func) {
-        rowp = cs_rows[row];
+        rowp = cs_rows + row * COLNO;
         row_min = &cs_left[row];
         row_max = &cs_right[row];
     }
@@ -2656,7 +2666,7 @@ char *limits;
 STATIC_OVL void
 view_from(srow, scol, loc_cs_rows, left_most, right_most, range, func, arg)
 int srow, scol;     /* starting row and column */
-char **loc_cs_rows; /* pointers to the rows of the could_see array */
+int loc_cs_rows; /* could_see plane base */
 char *left_most;    /* min mark on each row */
 char *right_most;   /* max mark on each row */
 int range;          /* 0 if unlimited */
@@ -2664,7 +2674,7 @@ void FDECL((*func), (int, int, genericptr_t));
 genericptr_t arg;
 {
     register int i; /* loop counter */
-    char *rowp;     /* optimization for setting could_see */
+    int rowp;       /* optimization for setting could_see */
     int nrow;       /* the next row */
     int left;       /* the left-most visible column */
     int right;      /* the right-most visible column */
@@ -2715,7 +2725,7 @@ genericptr_t arg;
             (*func)(i, srow, arg);
     } else {
         /* Row pointer optimization. */
-        rowp = cs_rows[srow];
+        rowp = cs_rows + srow * COLNO;
 
         /* We know that we can see our row. */
         for (i = left; i <= right; i++)
@@ -2767,7 +2777,7 @@ genericptr_t arg;
 {
     /* If not centered on hero, do the hard work of figuring the area */
     if (scol != u.ux || srow != u.uy) {
-        view_from(srow, scol, (char **) 0, (char *) 0, (char *) 0, range,
+        view_from(srow, scol, 0, (char *) 0, (char *) 0, range,
                   func, arg);
     } else {
         register int x;

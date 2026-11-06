@@ -2590,13 +2590,13 @@ struct _create_particular_data *d;
            or vision issues (line-of-sight, invisibility, blindness) */
         if (d->hidden && !canspotmon(mtmp)) {
             int count = couldsee(mx, my) ? 8 : 4;
-            char saveviz = viz_array[my][mx];
+            char saveviz = viz_get(mx, my);
 
             if (!flags.sparkle)
                 count /= 2;
-            viz_array[my][mx] |= (IN_SIGHT | COULD_SEE);
+            viz_put(mx, my, viz_get(mx, my) | (IN_SIGHT | COULD_SEE));
             flash_glyph_at(mx, my, mon_to_glyph(mtmp, newsym_rn2), count);
-            viz_array[my][mx] = saveviz;
+            viz_put(mx, my, saveviz);
             newsym(mx, my);
         }
         madeany = TRUE;

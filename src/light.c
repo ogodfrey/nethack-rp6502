@@ -128,14 +128,14 @@ anything *id;
 
 /* Mark locations that are temporarily lit via mobile light sources. */
 void
-do_light_sources(cs_rows)
-char **cs_rows;
+do_light_sources(cs_base)
+int cs_base;
 {
     int x, y, min_x, max_x, max_y, offset;
     char *limits;
     short at_hero_range = 0;
     light_source *ls;
-    char *row;
+    int row;
 
     for (ls = light_base; ls; ls = ls->next) {
         ls->flags &= ~LSF_SHOW;
@@ -177,7 +177,7 @@ char **cs_rows;
             if ((y = (ls->y - ls->range)) < 0)
                 y = 0;
             for (; y <= max_y; y++) {
-                row = cs_rows[y];
+                row = cs_base + y * COLNO;
                 offset = limits[abs(y - ls->y)];
                 if ((min_x = (ls->x - offset)) < 0)
                     min_x = 0;
@@ -197,13 +197,13 @@ char **cs_rows;
                      * does this.
                      */
                     for (x = min_x; x <= max_x; x++)
-                        if (row[x] & COULD_SEE)
-                            row[x] |= TEMP_LIT;
+                        if (cs_get(row + x) & COULD_SEE)
+                            cs_put(row + x, cs_get(row + x) | TEMP_LIT);
                 } else {
                     for (x = min_x; x <= max_x; x++)
                         if ((ls->x == x && ls->y == y)
                             || clear_path((int) ls->x, (int) ls->y, x, y))
-                            row[x] |= TEMP_LIT;
+                            cs_put(row + x, cs_get(row + x) | TEMP_LIT);
                 }
             }
         }

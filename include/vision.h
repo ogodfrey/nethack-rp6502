@@ -20,10 +20,13 @@
  *
  *  couldsee()	- Returns true if the hero has a clear line of sight to
  *		  the location.
+ *
+ * viz_array is the base index of the could_see plane the hero is reading
+ * (0 or ROWNO*COLNO); the cell is at viz_array + y*COLNO + x.
  */
-#define cansee(x, y) (viz_array[y][x] & IN_SIGHT)
-#define couldsee(x, y) (viz_array[y][x] & COULD_SEE)
-#define templit(x, y) (viz_array[y][x] & TEMP_LIT)
+#define cansee(x, y) (viz_get((x), (y)) & IN_SIGHT)
+#define couldsee(x, y) (viz_get((x), (y)) & COULD_SEE)
+#define templit(x, y) (viz_get((x), (y)) & TEMP_LIT)
 
 /*
  *  The following assume the monster is not blind.
@@ -40,6 +43,7 @@
 /*
  * The vision planes (vision.c) live in XRAM with RP6502_LEV_XRAM; the
  * accessors are defined in rp6502lev.c (target) and rp6502xram_host.c.
+ * Otherwise could_see is a plain RAM array (viz_cs, defined in vision.c).
  */
 #ifdef RP6502_LEV_XRAM
 char rpv_vcl_get(int, int);
@@ -49,7 +53,19 @@ void rpv_lpt_put(int, int, char);
 char rpv_rpt_get(int, int);
 void rpv_rpt_put(int, int, char);
 void rpv_planes_clear(void);
+char rpv_cs_get(int);
+void rpv_cs_put(int, char);
+void rpv_cs_clear(int);
+#define cs_get(i) rpv_cs_get(i)
+#define cs_put(i, v) rpv_cs_put((i), (v))
+#else
+extern char viz_cs[];
+#define cs_get(i) (viz_cs[i])
+#define cs_put(i, v) (viz_cs[i] = (v))
 #endif
+
+#define viz_get(x, y) cs_get(viz_array + (y) * COLNO + (x))
+#define viz_put(x, y, v) cs_put(viz_array + (y) * COLNO + (x), (v))
 
 #define m_canseeu(m) \
     ((!Invis || perceives((m)->data))                      \

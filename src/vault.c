@@ -614,10 +614,10 @@ struct monst *grd;
                  * hack: player knows walls are restored because of the
                  * message, below, so show this on the screen.
                  */
-                tmp_viz = viz_array[y][x];
-                viz_array[y][x] = IN_SIGHT | COULD_SEE;
+                tmp_viz = viz_get(x, y);
+                viz_put(x, y, IN_SIGHT | COULD_SEE);
                 newsym(x, y);
-                viz_array[y][x] = tmp_viz;
+                viz_put(x, y, tmp_viz);
                 block_point(x, y);
                 fixed = TRUE;
             }

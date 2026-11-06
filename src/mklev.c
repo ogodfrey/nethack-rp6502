@@ -1796,7 +1796,7 @@ int dist;
     ({ int _lv = (TRUE); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.waslit = _lv; lev_put(_lx, _ly, _lr); _lr.waslit; });
     ({ int _lv = (FALSE); int _lx = (x), _ly = (y); struct rm _lr = lev_get(_lx, _ly); _lr.horizontal = _lv; lev_put(_lx, _ly, _lr); _lr.horizontal; });
     /* short-circuit vision recalc */
-    viz_array[y][x] = (dist < 6) ? (IN_SIGHT | COULD_SEE) : COULD_SEE;
+    viz_put(x, y, (dist < 6) ? (IN_SIGHT | COULD_SEE) : COULD_SEE);
 
     switch (dist) {
     case 1: /* fire traps */

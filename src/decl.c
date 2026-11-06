@@ -274,7 +274,7 @@ const char *materialnm[] = { "mysterious", "liquid",  "wax",        "organic",
 
 /* Vision */
 NEARDATA boolean vision_full_recalc = 0;
-NEARDATA char **viz_array = 0; /* used in cansee() and couldsee() macros */
+NEARDATA int viz_array = 0; /* used in cansee() and couldsee() macros */
 
 /* Global windowing data, defined here for multi-window-system support */
 NEARDATA winid WIN_MESSAGE = WIN_ERR;
