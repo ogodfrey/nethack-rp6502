@@ -629,6 +629,11 @@ u_init()
 #else
     (void) time(&ubirthday);
 #endif
+#ifdef RP6502_HOST
+    /* A fixed birthday keeps seeded host runs reproducible. */
+    if (getenv("NETHACK_RNG_SEED"))
+        ubirthday = (time_t) 1700000000L;
+#endif
 
     /*
      *  For now, everyone starts out with a night vision range of 1 and
