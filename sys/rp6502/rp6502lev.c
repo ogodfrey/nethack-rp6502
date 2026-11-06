@@ -7,6 +7,7 @@
 #include "config.h"
 #include "hack.h"
 #include "vision.h"
+#include "display.h" /* MAX_GLYPH */
 #include "xram.h"
 #include "permonst.h"
 #include "objclass.h"
@@ -41,11 +42,17 @@ ria_write(unsigned dst, const void *src, unsigned count)
 _Static_assert(LEV_XRAM_ADDR + COLNO * ROWNO * sizeof(struct rm)
                    <= LST_XRAM_ADDR,
                "the level map overlaps lastseentyp in XRAM");
-_Static_assert(LST_XRAM_ADDR + COLNO * ROWNO <= SPLM_XRAM_ADDR,
+#define PACK_READ(addr, dst, n) ria_read((dst), (addr), (n))
+#define PACK_WRITE(addr, src, n) ria_write((addr), (src), (n))
+#include "rp6502pack.h"
+
+_Static_assert(MAX_GLYPH < 0x8000,
+               "glyph numbers must fit the 15 bits of a packed glyph entry");
+_Static_assert(LST_XRAM_ADDR + LST_XRAM_BYTES <= SPLM_XRAM_ADDR,
                "lastseentyp overlaps SpLev_Map in XRAM");
-_Static_assert(SPLM_XRAM_ADDR + COLNO * ROWNO <= GB_XRAM_ADDR,
+_Static_assert(SPLM_XRAM_ADDR + SPLM_XRAM_BYTES <= GB_XRAM_ADDR,
                "SpLev_Map overlaps the glyph buffer in XRAM");
-_Static_assert(GB_XRAM_ADDR + ROWNO * COLNO * sizeof(gbuf_entry)
+_Static_assert(GB_XRAM_ADDR + GB_XRAM_BYTES
                    <= VCL_XRAM_ADDR,
                "the glyph buffer overlaps the vision clear map in XRAM");
 _Static_assert(VCL_XRAM_ADDR + ROWNO * COLNO <= LPT_XRAM_ADDR,
@@ -54,7 +61,7 @@ _Static_assert(LPT_XRAM_ADDR + ROWNO * COLNO <= RPT_XRAM_ADDR,
                "the left pointers overlap the right pointers in XRAM");
 _Static_assert(RPT_XRAM_ADDR + ROWNO * COLNO <= OVL_DESC_XRAM,
                "the right pointers overlap the overlay descriptor in XRAM");
-_Static_assert(GB_XRAM_ADDR + ROWNO * COLNO * sizeof(gbuf_entry)
+_Static_assert(GB_XRAM_ADDR + GB_XRAM_BYTES
                    <= OVL_DESC_XRAM,
                "the glyph buffer overlaps the overlay descriptor in XRAM");
 
@@ -88,85 +95,65 @@ rpl_clear(void)
         ria_write(LEV_ADDR(x, 0), zero, sizeof zero);
 }
 
-#define BYTE_ADDR(base, x, y) ((unsigned) ((base) + (x) * ROWNO + (y)))
+#define CELL(x, y) ((unsigned) ((x) * ROWNO + (y)))
 
 schar
 rpl_lst_get(int x, int y)
 {
-    schar v;
-
-    ria_read(&v, BYTE_ADDR(LST_XRAM_ADDR, x, y), 1);
-    return v;
+    return pk_lst_get(CELL(x, y));
 }
 
 void
 rpl_lst_put(int x, int y, schar v)
 {
-    ria_write(BYTE_ADDR(LST_XRAM_ADDR, x, y), &v, 1);
+    pk_lst_put(CELL(x, y), v);
 }
 
 void
 rpl_lst_clear(void)
 {
-    static const unsigned char zero[ROWNO];
-    int x;
-
-    for (x = 0; x < COLNO; x++)
-        ria_write(BYTE_ADDR(LST_XRAM_ADDR, x, 0), zero, sizeof zero);
+    pk_zero(LST_XRAM_ADDR, LST_XRAM_BYTES);
 }
 
 char
 rpl_splm_get(int x, int y)
 {
-    char v;
-
-    ria_read(&v, BYTE_ADDR(SPLM_XRAM_ADDR, x, y), 1);
-    return v;
+    return pk_bit_get(SPLM_XRAM_ADDR, CELL(x, y));
 }
 
 void
 rpl_splm_put(int x, int y, char v)
 {
-    ria_write(BYTE_ADDR(SPLM_XRAM_ADDR, x, y), &v, 1);
+    pk_bit_put(SPLM_XRAM_ADDR, CELL(x, y), v != 0);
 }
 
 void
 rpl_splm_clear(void)
 {
-    static const unsigned char zero[ROWNO];
-    int x;
-
-    for (x = 0; x < COLNO; x++)
-        ria_write(BYTE_ADDR(SPLM_XRAM_ADDR, x, 0), zero, sizeof zero);
+    pk_zero(SPLM_XRAM_ADDR, SPLM_XRAM_BYTES);
 }
 
-/* The glyph buffer is row-major: entry (row, col) is at row * COLNO + col. */
+/* The glyph buffer is row-major: entry (row, col) is at row * COLNO + col,
+ * GB_ENTRY_BYTES each. */
 #define GBUF_ADDR(row, col) \
-    ((unsigned) (GB_XRAM_ADDR + ((row) * COLNO + (col)) * sizeof(gbuf_entry)))
+    ((unsigned) (GB_XRAM_ADDR + ((row) * COLNO + (col)) * GB_ENTRY_BYTES))
 
 gbuf_entry
 rpg_get(int row, int col)
 {
-    gbuf_entry e;
-
-    ria_read(&e, GBUF_ADDR(row, col), sizeof e);
-    return e;
+    return pk_gb_get(GBUF_ADDR(row, col));
 }
 
 void
 rpg_put(int row, int col, gbuf_entry e)
 {
-    ria_write(GBUF_ADDR(row, col), &e, sizeof e);
+    pk_gb_put(GBUF_ADDR(row, col), e);
 }
 
 void
 rpg_clear(void)
 {
-    static const unsigned char zero[COLNO * sizeof(gbuf_entry)];
-    int y;
-
-    for (y = 0; y < ROWNO; y++)
-        ria_write(GBUF_ADDR(y, 0), zero, sizeof zero);
+    pk_zero(GB_XRAM_ADDR, GB_XRAM_BYTES);
 }
 
 /* The vision planes are row-major by row: entry (r, c) is at r * COLNO + c.

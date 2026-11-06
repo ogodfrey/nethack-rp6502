@@ -12,9 +12,11 @@
  *   $8F1C-$8FFF  monsters grid piece 4 (MON_P4_XRAM, free gap)
  *   $9000-$B75F  level map  80 x 21 cells x 6 bytes (see rm.h)
  *   $B760-$B79F  monsters grid piece 5 (MON_P5_XRAM, free gap)
- *   $B7A0-$BE2F  lastseentyp  80 x 21 bytes (see rm.h)
- *   $BE30-$C4BF  SpLev_Map    80 x 21 bytes (sp_lev.c, see rm.h)
- *   $C4C0-$D86F  glyph buffer 21 x 80 entries (display.c, see rm.h)
+ *   $B7A0-$BC8B  lastseentyp  80 x 21 cells, 6 bits each (rp6502pack.h)
+ *   $BC8C-$BD5D  SpLev_Map    80 x 21 cells, 1 bit each (sp_lev.c, rp6502pack.h)
+ *   $BD5E-$CA7D  glyph buffer 21 x 80 entries, 2 bytes each (display.c,
+ *                rp6502pack.h)
+ *   $CA7E-$D87F  free
  *   $D880-$DF0F  vision clear map 21 x 80 bytes (vision.c, vcl_*)
  *   $DF10-$E59F  LOS left pointers 21 x 80 bytes (vision.c, lpt_*)
  *   $E5A0-$EC2F  LOS right pointers 21 x 80 bytes (vision.c, rpt_*)
@@ -33,12 +35,12 @@
 #define OBJS_XRAM_ADDR 0x6100
 /* Level map (levl[][], rm records) when it lives in XRAM. */
 #define LEV_XRAM_ADDR 0x9000
-/* Last seen dungeon type per location (lastseentyp[][]), one byte each. */
+/* Last seen dungeon type per location (lastseentyp[][]), 6 bits each. */
 #define LST_XRAM_ADDR 0xB7A0
-/* Special-level map flags (SpLev_Map[][]), one byte each. */
-#define SPLM_XRAM_ADDR 0xBE30
-/* Glyph buffer of the map window (display.c gbuf), one entry per cell. */
-#define GB_XRAM_ADDR 0xC4C0
+/* Special-level map flags (SpLev_Map[][]), 1 bit each. */
+#define SPLM_XRAM_ADDR 0xBC8C
+/* Glyph buffer of the map window (display.c gbuf), 2 bytes per entry. */
+#define GB_XRAM_ADDR 0xBD5E
 /* Vision planes (vision.c), one byte per cell. */
 #define VCL_XRAM_ADDR 0xD880
 #define LPT_XRAM_ADDR 0xDF10

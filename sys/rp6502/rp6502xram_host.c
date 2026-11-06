@@ -139,47 +139,52 @@ rpl_clear(void)
     memset(rp6502_lev_image, 0, sizeof rp6502_lev_image);
 }
 
-static schar rp6502_lst_image[COLNO][ROWNO];
-static char rp6502_splm_image[COLNO][ROWNO];
+/* The packed XRAM tables (lastseentyp, SpLev_Map, glyph buffer) run the same
+ * code as the target, over a byte image at the XRAM addresses. */
+static unsigned char rp6502_pk_image[0x10000];
+#define PACK_READ(addr, dst, n) memcpy((dst), rp6502_pk_image + (addr), (n))
+#define PACK_WRITE(addr, src, n) \
+    memcpy(rp6502_pk_image + (addr), (src), (n))
+#include "rp6502pack.h"
 
 schar
 rpl_lst_get(int x, int y)
 {
     lev_check(x, y, "lst_get");
-    return rp6502_lst_image[x][y];
+    return pk_lst_get((unsigned) (x * ROWNO + y));
 }
 
 void
 rpl_lst_put(int x, int y, schar v)
 {
     lev_check(x, y, "lst_put");
-    rp6502_lst_image[x][y] = v;
+    pk_lst_put((unsigned) (x * ROWNO + y), v);
 }
 
 void
 rpl_lst_clear(void)
 {
-    memset(rp6502_lst_image, 0, sizeof rp6502_lst_image);
+    pk_zero(LST_XRAM_ADDR, LST_XRAM_BYTES);
 }
 
 char
 rpl_splm_get(int x, int y)
 {
     lev_check(x, y, "splm_get");
-    return rp6502_splm_image[x][y];
+    return pk_bit_get(SPLM_XRAM_ADDR, (unsigned) (x * ROWNO + y));
 }
 
 void
 rpl_splm_put(int x, int y, char v)
 {
     lev_check(x, y, "splm_put");
-    rp6502_splm_image[x][y] = v;
+    pk_bit_put(SPLM_XRAM_ADDR, (unsigned) (x * ROWNO + y), v != 0);
 }
 
 void
 rpl_splm_clear(void)
 {
-    memset(rp6502_splm_image, 0, sizeof rp6502_splm_image);
+    pk_zero(SPLM_XRAM_ADDR, SPLM_XRAM_BYTES);
 }
 
 static struct monst *rp6502_mon_image[COLNO][ROWNO];
@@ -204,8 +209,6 @@ rpl_mon_clear(void)
     memset(rp6502_mon_image, 0, sizeof rp6502_mon_image);
 }
 
-static gbuf_entry rp6502_gbuf_image[ROWNO][COLNO];
-
 static void
 gbuf_check(int row, int col, const char *what)
 {
@@ -216,24 +219,30 @@ gbuf_check(int row, int col, const char *what)
     }
 }
 
+static unsigned
+gbuf_addr(int row, int col)
+{
+    return GB_XRAM_ADDR + (unsigned) (row * COLNO + col) * GB_ENTRY_BYTES;
+}
+
 gbuf_entry
 rpg_get(int row, int col)
 {
     gbuf_check(row, col, "gb_get");
-    return rp6502_gbuf_image[row][col];
+    return pk_gb_get(gbuf_addr(row, col));
 }
 
 void
 rpg_put(int row, int col, gbuf_entry e)
 {
     gbuf_check(row, col, "gb_put");
-    rp6502_gbuf_image[row][col] = e;
+    pk_gb_put(gbuf_addr(row, col), e);
 }
 
 void
 rpg_clear(void)
 {
-    memset(rp6502_gbuf_image, 0, sizeof rp6502_gbuf_image);
+    pk_zero(GB_XRAM_ADDR, GB_XRAM_BYTES);
 }
 
 static char rp6502_vcl_image[ROWNO][COLNO];

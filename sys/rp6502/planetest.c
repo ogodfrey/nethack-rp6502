@@ -47,8 +47,8 @@ main(void)
             r.typ = (schar) (pat(2, x, y) & 0x3f);
             r.seenv = (uchar) pat(3, x, y);
             rpl_put(x, y, r);
-            rpl_lst_put(x, y, (schar) pat(4, x, y));
-            rpl_splm_put(x, y, (char) pat(5, x, y));
+            rpl_lst_put(x, y, (schar) (pat(4, x, y) & 63));
+            rpl_splm_put(x, y, (char) (pat(5, x, y) & 1));
             e.new = (xchar) (pat(6, x, y) & 1);
             e.glyph = pat(7, x, y);
             rpg_put(y, x, e);
@@ -65,10 +65,10 @@ main(void)
             expect(r.glyph == pat(1, x, y) * 3, "level glyph", x, y);
             expect(r.typ == (schar) (pat(2, x, y) & 0x3f), "level typ", x, y);
             expect(r.seenv == (uchar) pat(3, x, y), "level seenv", x, y);
-            expect(rpl_lst_get(x, y) == (schar) pat(4, x, y), "lastseentyp",
-                   x, y);
-            expect(rpl_splm_get(x, y) == (char) pat(5, x, y), "SpLev_Map", x,
-                   y);
+            expect(rpl_lst_get(x, y) == (schar) (pat(4, x, y) & 63),
+                   "lastseentyp", x, y);
+            expect(rpl_splm_get(x, y) == (char) (pat(5, x, y) & 1),
+                   "SpLev_Map", x, y);
             expect(e.new == (xchar) (pat(6, x, y) & 1), "gbuf new", x, y);
             expect(e.glyph == pat(7, x, y), "gbuf glyph", x, y);
             expect(rpv_vcl_get(y, x) == (char) pat(8, x, y), "viz_clear", x,
