@@ -204,6 +204,13 @@ miss, which must be measured on the host (count misses per move) first.
 
 miss, which must be measured on the host (count misses per move) first.
 
+## Host autoplay determinism (2026-11-06)
+
+- `NETHACK_RNG_SEED` fixes the game RNG on the host, and `ubirthday` is pinned under it (`6c9892bd8`).
+- Autoplay used a 0.3 s idle threshold, so keys landed mid-computation and identical seeds drifted (Samurai, Priestess, Monk). Default is now 2.0 s (`--idle`). Two 100-action runs with seed 2 were byte-identical with 0 impossible-message matches.
+- Still open: seed 2 overload loop, and the could_see differential against the pre-change build. Use fresh play dirs per run.
+- Overflow with one 8 KB slot: 22,424 B. The port does not fit yet.
+
 ## Memory status (2026-11-02): measured shortfall
 
 Measured at cd31f3707 (2-slot link, `build/ovl/real-xram/resident.map`):

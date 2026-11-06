@@ -58,6 +58,9 @@ def main():
     ap.add_argument('--turns', type=int, default=2000)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--wizard', action='store_true')
+    # Seconds of silence before the game is treated as waiting for a key.
+    # Too short and keys land mid-computation, so runs drift apart.
+    ap.add_argument('--idle', type=float, default=2.0)
     ap.add_argument('--name', default='auto')
     ap.add_argument('--log')
     ap.add_argument('nethack')
@@ -79,7 +82,7 @@ def main():
     while True:
         idle = False
         try:
-            data = child.read_nonblocking(65536, timeout=0.3)
+            data = child.read_nonblocking(65536, timeout=a.idle)
             tail = (tail + ANSI.sub(b'', data))[-600:]
             continue
         except pexpect.TIMEOUT:
