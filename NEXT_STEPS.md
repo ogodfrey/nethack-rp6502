@@ -208,8 +208,15 @@ miss, which must be measured on the host (count misses per move) first.
 
 - `NETHACK_RNG_SEED` fixes the game RNG on the host, and `ubirthday` is pinned under it (`6c9892bd8`).
 - Autoplay used a 0.3 s idle threshold, so keys landed mid-computation and identical seeds drifted (Samurai, Priestess, Monk). Default is now 2.0 s (`--idle`). Two 100-action runs with seed 2 were byte-identical with 0 impossible-message matches.
-- Still open: seed 2 overload loop, and the could_see differential against the pre-change build. Use fresh play dirs per run.
+- Still open: seed 2 overload loop (see below). Use fresh play dirs per run.
 - Overflow with one 8 KB slot: 22,424 B. The port does not fit yet.
+
+## could_see differential (2026-11-06)
+
+- Pre-change `4647c6b82` and HEAD `cd2d5ff72` were both built with the seed override (the earlier pre-change run was time-seeded and invalid).
+- Seed 2, `NETHACK_RNG_SEED=12345`: the first 500 RNG draws are identical. The 2000-action autoplay logs are byte-identical through the 7200 s cap, with Monk on both sides.
+- Both builds show the same "collapse under your load" lines (43 each). The overload loop is therefore not a could_see regression. It predates the move and is an autoplay or game behavior to investigate separately.
+- Result: the could_see XRAM move is behavior-preserving for this run.
 
 ## Memory status (2026-11-02): measured shortfall
 
