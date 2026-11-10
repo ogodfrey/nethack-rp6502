@@ -31,6 +31,18 @@ cannot execute code.
   design is still a proposal; the `mons[]` storage and fetch mechanism is
   validated only by the `xramtest` prototype (see priority 2).
 
+## Open items at pause (2026-11-10)
+
+- The 25 patches from `patch.zip` are applied (commits `901889063` through
+  `e3370990c`, on top of `85d3a70a2`, the mhitu.c line-ending fix).
+- Full checks pass: flag-off objects, XRAM test, host build, XRAM host
+  harness, and the storage test. The XRAM-tables target still fails at
+  link, as documented below.
+- Autoplay: patch 24 set the idle wait to 2.0 s (`--idle`). With it, a
+  300-turn run exceeds the 600 s verification limit. At `--idle 0.3` the same
+  run passes (exit 0, 150 s). Decide whether the 2.0 s default stays.
+- Not yet checked: the XRAM-tables link with the 16-bit overlay IDs.
+
 ## Decisions in force
 
 - **Scope: the RP6502 build is the only target.** The other ports (win32,
