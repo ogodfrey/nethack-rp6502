@@ -562,7 +562,9 @@ register struct monst *mtmp;
             char buf[BUFSZ];
 
             Sprintf(buf, "You appear to be %s again.",
-                    Upolyd ?                                         (const char *) an(pm_name(youmonst.data))                           : (const char *) "yourself");            unmul(buf); /* immediately stop mimicking */
+                    Upolyd ?                                         (const char *) an(pm_name(youmonst.data))
+                           : (const char *) "yourself");
+            unmul(buf); /* immediately stop mimicking */
         }
         return 0;
     }
