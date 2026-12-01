@@ -100,7 +100,92 @@ changes:
   still the active one; 0.44 is kept as `rp6502-emu-0.44`. Installing the
   `libpulse0` package would enable it.
 
+## NetHack 1.3d port: session status (2026-12-01, latest)
+
+This section is the most recent state. Where it conflicts with the "linked
+status" below, it wins. Work stopped here because the credits ran out.
+
+**Commits.** Pushed to `origin/rp6502`: everything up to `2d790545d`. Local
+only, not pushed, on `rp6502`:
+
+- `29927ec65`: merge of the build pipeline (`nh13d/pipe`).
+- `6fe8a22c2`: merge of the level map in XRAM and real bit-fields (`nh13d/lev`).
+- `570fca5d2`: `ovlpack.py plan --fill PCT` and `nh13d-build.sh` pack to 94%
+  of the slot by default (`FILL`), because the size estimates run about 3%
+  low; and `dump_inventory` in [invent.c](nh13d/invent.c) is guarded by
+  `DUMP_LOG`, since it calls `dump.c`, which is not built.
+
+**What is verified (merged tree).**
+
+- [levtest13.sh](sys/rp6502/tools/levtest13.sh): 0 bad of 63,382 cells.
+- [bftest13.sh](sys/rp6502/tools/bftest13.sh): 0 bad of 145 bit-field checks.
+- [nh13d-msgtest.sh](sys/rp6502/tools/nh13d-msgtest.sh) on the emulator:
+  1,617 strings MATCH the host-side checksum.
+- [nh13d-build.sh](sys/rp6502/tools/nh13d-build.sh) produces a ROM at both
+  slot sizes (`OUT=build/nh13d-SLOT`):
+
+| Slot | Overlays | Resident text / rodata / data / bss | Heap start | Stack top | Heap + stack room |
+|---|---|---|---|---|---|
+| 8,192 B, 1 slot | 39 (largest 7,952) | 29,533 / 12,093 / 7,653 / 13,059 | `$FC4C` | `$FF00` | 692 B |
+| 6,144 B, 1 slot | 52 (largest 6,085) | 29,533 / 12,093 / 7,653 / 13,059 | `$F54C` | `$FF00` | 2,740 B |
+
+The 8 KB row was measured before the last change to `invent.c`; the 6 KB row
+is from the rebuild at the end of the session. Both are link results, not
+runtime measurements. The heap and stack need is still an estimate of about
+13 KB, so neither slot size is known to be enough.
+
+**What is not verified.**
+
+- **The game has not run.** The first emulator boot failed with "overlay
+  manager: cannot read nethack.dsc". The cause was that nothing called
+  `__ovl_init()`. [ovlload.c](sys/rp6502/ovl/ovlload.c) now initialises the
+  overlay files from a constructor. The rebuilt ROM at 6 KB exits with
+  status 0 and no output. That is unexplained, and the boot script's
+  `wait "Who are you"` should have failed if the prompt never appeared. Treat
+  this as unknown until the boot is rerun with stderr and the emulator log
+  kept.
+- **Uncommitted change.** The `ovlload.c` constructor change is not committed.
+- **Calling convention** (prototypes and `stdarg`): committed on the local
+  branch `nh13d/abi` as `381f2ef0b`. It is not merged and nothing has been
+  built with it. Expect the merge to need work in `config.h`, `rpmain.c`,
+  `rptty.c` and `proto.h`.
+- **Host harness** (`nh13d/host`): not committed. Its worktree (the session
+  folder's `files\wt\host`) has 14 modified files under `nh13d/` and three new
+  tools: `nh13d-hostbuild.sh`, `nh13d-hostmon.c` and `autoplay13.py`. Commit it
+  to `nh13d/host` before anything else touches that worktree.
+- **Save and restore** (`levl_bwrite`, `levl_mread`) compile but are untested.
+- **Overlay load cost** is still unmeasured.
+
+**Blockers and risks.**
+
+- RAM is still short. The only headroom is 692 B at an 8 KB slot. The
+  remaining levers from the table in the linked status (`objects` to XRAM,
+  `scanf` engine, `qsort`, `main`, twelve 256-byte buffers) are not done.
+- Merge risks flagged by the level-map thread: the generated `proto.h` must
+  not declare `__rm_*` before `rm.h` defines `rmref`, and the host build now
+  gets bit-fields too.
+
+**Next steps, in order.**
+
+1. Commit the `nh13d/host` worktree to its branch (uncommitted now).
+2. Commit or revert the `ovlload.c` constructor change. Rerun the boot with
+   the emulator's stderr and output kept, and find out why the program exits
+   with no output.
+3. Review `nh13d/abi` (`381f2ef0b`), merge it into `rp6502`, and rebuild.
+   Rerun `levtest13.sh`, `bftest13.sh`, `nh13d-msgtest.sh` and the build.
+4. Merge `nh13d/host`, rebuild, and run the host autoplay.
+5. Push the local merges once the tree is verified.
+6. Free more RAM: move `objects` to XRAM, then shrink the buffers. Measure
+   the real heap and stack peaks on the host.
+7. Get a first level playable on the emulator. Measure overlay loads per turn.
+8. Decide whether the emulator's 0.44 should be enabled (it needs
+   `libpulse0`), and check the license of `nh13d/` before publishing it.
+
 ## NetHack 1.3d port: linked status (2026-12-01)
+
+Superseded in part by the session status above: the levl move, real
+bit-fields, the string store and the calling-convention work are now done or
+under way, so the sizes and "next stages" below are historical.
 
 The source is in [nh13d/](nh13d/) (see [PROVENANCE.md](nh13d/PROVENANCE.md)).
 `config.h` has an RP6502 platform that is neither UNIX nor MSDOS; the
