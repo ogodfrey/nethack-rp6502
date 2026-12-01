@@ -26,7 +26,7 @@ dodrink() {
 #ifdef FOUNTAINS
 
       /* Is there something to drink here, i.e., a fountain? */
-       if (IS_FOUNTAIN(levl[u.ux][u.uy].typ)) {
+       if (IS_FOUNTAIN(lev_typ(u.ux,u.uy))) {
 	  pline("Drink from the fountain? [ny] ");
 	  if(readchar() == 'y') {
 	    (void) drinkfountain();
@@ -519,7 +519,7 @@ dodip(){
 		return(0);
 #ifdef FOUNTAINS
 	/* Is there something to dip into here, i.e., a fountain? */
-	if (levl[u.ux][u.uy].typ == FOUNTAIN) {
+	if (lev_typ(u.ux,u.uy) == FOUNTAIN) {
 		pline("Dip it in the fountain? [ny] ");
 		if(readchar() == 'y') {
 			dipfountain(obj);

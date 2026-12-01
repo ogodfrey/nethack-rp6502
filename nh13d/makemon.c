@@ -256,7 +256,7 @@ goodpos(x,y)	/* used only in mnexto and rloc */
 {
 	return(
 	! (x < 1 || x > COLNO-2 || y < 1 || y > ROWNO-2 ||
-	   m_at(x,y) || !ACCESSIBLE(levl[x][y].typ)
+	   m_at(x,y) || !ACCESSIBLE(lev_typ(x,y))
 	   || (x == u.ux && y == u.uy)
 	   || sobj_at(ENORMOUS_ROCK, x, y)
 	));

@@ -39,11 +39,11 @@ dump_screen()
 		lastc = 0;
 		ptr = buf;
 		for (x = 1; x < COLNO; x++) {
-			struct rm *crm = &levl[x][y];
-			unsigned char c = crm->scrsym;
+			rmref crm = rm_at(x,y);
+			unsigned char c = rm_scrsym(crm);
 
 			//*ptr++ = c;
-			buf[x-1] = (c != 0 && crm->seen) ? c : ' ';
+			buf[x-1] = (c != 0 && rm_seen(crm)) ? c : ' ';
 			if (c != ' ' && c != 0)
 				lastc = x;
 		}

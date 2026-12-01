@@ -10,15 +10,15 @@ extern xchar scrlx, scrhx, scrly, scrhy; /* corners from pri.c */
 atl(x,y,ch)
 register x,y;
 {
-	register struct rm *crm = &levl[x][y];
+	register rmref crm = rm_at(x,y);
 
 	if(x<0 || x>COLNO-1 || y<0 || y>ROWNO-1){
 		impossible("atl(%d,%d,%c)",x,y,ch);
 		return;
 	}
-	if(crm->seen && crm->scrsym == ch) return;
-	crm->scrsym = ch;
-	crm->new = 1;
+	if(rm_seen(crm) && rm_scrsym(crm) == ch) return;
+	rm_set_scrsym(crm, ch);
+	rm_set_new(crm, 1);
 	on_scr(x,y);
 }
 
@@ -53,7 +53,7 @@ static char let;
 	if(prevx >= 0 && cansee(prevx,prevy)) {
 		delay_output();
 		prl(prevx, prevy);	/* in case there was a monster */
-		at(prevx, prevy, levl[prevx][prevy].scrsym);
+		at(prevx, prevy, lev_scrsym(prevx,prevy));
 	}
 	if(x >= 0){	/* normal call */
 		if(cansee(x,y)) at(x,y,let);
@@ -82,7 +82,7 @@ register xx,yy;
 			xx = tc[cnt].x;
 			yy = tc[cnt].y;
 			prl(xx, yy);
-			at(xx, yy, levl[xx][yy].scrsym);
+			at(xx, yy, lev_scrsym(xx,yy));
 		}
 		cnt = let = 0;	/* superfluous */
 		return;
@@ -98,7 +98,7 @@ register xx,yy;
 		tc[cnt].x = x;
 		tc[cnt].y = y;
 		if(++cnt >= COLNO) panic("Tmp_at overflow?");
-		levl[x][y].new = 0;	/* prevent pline-nscr erasing --- */
+		lev_set_new(x,y, 0);	/* prevent pline-nscr erasing --- */
 	}
 }
 
@@ -122,7 +122,7 @@ pru()
 		u.udisx = u.ux;
 		u.udisy = u.uy;
 	}
-	levl[u.ux][u.uy].seen = 1;
+	lev_set_seen(u.ux,u.uy, 1);
 }
 
 #ifndef NOWORM
@@ -133,7 +133,7 @@ extern struct wseg *m_atseg;
 /* print a position that is visible for @ */
 prl(x,y)
 {
-	register struct rm *room;
+	register rmref room;
 	register struct monst *mtmp;
 	register struct obj *otmp;
 	register struct trap *ttmp;
@@ -143,9 +143,9 @@ prl(x,y)
 		return;
 	}
 	if(!isok(x,y)) return;
-	room = &levl[x][y];
-	if((!room->typ) ||
-	   (IS_ROCK(room->typ) && levl[u.ux][u.uy].typ == CORR))
+	room = rm_at(x,y);
+	if((!rm_typ(room)) ||
+	   (IS_ROCK(rm_typ(room)) && lev_typ(u.ux,u.uy) == CORR))
 		return;
 	if((mtmp = m_at(x,y)) && !mtmp->mhide &&
 		(!mtmp->minvis || See_invisible)) {
@@ -156,7 +156,7 @@ prl(x,y)
 #endif
 		pmon(mtmp);
 	}
-	else if((otmp = o_at(x,y)) && room->typ != POOL)
+	else if((otmp = o_at(x,y)) && rm_typ(room) != POOL)
 		atl(x,y,Hallucination ? rndobjsym() : otmp->olet);
 #ifdef SPIDERS
 	else if((!mtmp || mtmp->data == PM_SPIDER) &&
@@ -168,14 +168,15 @@ prl(x,y)
 		/* assume for the moment that long worms do not hide */
 		pmon(mtmp);
 	}
-	else if(g_at(x,y) && room->typ != POOL)
+	else if(g_at(x,y) && rm_typ(room) != POOL)
 		atl(x,y,Hallucination ? rndobjsym() : '$');
-	else if(!room->seen || room->scrsym == ' ') {
-		room->new = room->seen = 1;
+	else if(!rm_seen(room) || rm_scrsym(room) == ' ') {
+		rm_set_seen(room, 1);
+		rm_set_new(room, 1);
 		newsym(x,y);
 		on_scr(x,y);
 	}
-	room->seen = 1;
+	rm_set_seen(room, 1);
 }
 
 char
@@ -184,12 +185,12 @@ register xchar x,y;
 {
 	register struct obj *otmp;
 	register struct trap *ttmp;
-	struct rm *room;
+	rmref room;
 	register char tmp;
 
-	room = &levl[x][y];
-	if(!room->seen) tmp = ' ';
-	else if(room->typ == POOL) tmp = POOL_SYM;
+	room = rm_at(x,y);
+	if(!rm_seen(room)) tmp = ' ';
+	else if(rm_typ(room) == POOL) tmp = POOL_SYM;
 	else if(!Blind && (otmp = o_at(x,y)))
 		tmp = Hallucination ? rndobjsym() : otmp->olet;
 	else if(!Blind && g_at(x,y))
@@ -202,14 +203,14 @@ register xchar x,y;
 #else
 	else if((ttmp = t_at(x,y)) && ttmp->tseen) tmp = '^';
 #endif
-	else switch(room->typ) {
+	else switch(rm_typ(room)) {
 	case SCORR:
 	case SDOOR:
-		tmp = room->scrsym;	/* %% wrong after killing mimic ! */
+		tmp = rm_scrsym(room);	/* %% wrong after killing mimic ! */
 		break;
 #ifdef DGK
 	case HWALL:
-		tmp = room->scrsym;	/* OK for corners only */
+		tmp = rm_scrsym(room);	/* OK for corners only */
 		if (!IS_CORNER(tmp))
 			tmp = symbol.hwall;
 		break;
@@ -224,7 +225,7 @@ register xchar x,y;
 		tmp = symbol.corr;
 		break;
 	case ROOM:
-		if(room->lit || cansee(x,y) || Blind) tmp = symbol.room;
+		if(rm_lit(room) || cansee(x,y) || Blind) tmp = symbol.room;
 		else tmp = ' ';
 		break;
 #else
@@ -242,7 +243,7 @@ register xchar x,y;
 		tmp = CORR_SYM;
 		break;
 	case ROOM:
-		if(room->lit || cansee(x,y) || Blind) tmp = '.';
+		if(rm_lit(room) || cansee(x,y) || Blind) tmp = '.';
 		else tmp = ' ';
 		break;
 #endif
@@ -278,15 +279,15 @@ register x,y;
 mnewsym(x,y)
 register x,y;
 {
-	register struct rm *room;
+	register rmref room;
 	char newscrsym;
 
 	if(!vism_at(x,y)) {
-		room = &levl[x][y];
+		room = rm_at(x,y);
 		newscrsym = news0(x,y);
-		if(room->scrsym != newscrsym) {
-			room->scrsym = newscrsym;
-			room->seen = 0;
+		if(rm_scrsym(room) != newscrsym) {
+			rm_set_scrsym(room, newscrsym);
+			rm_set_seen(room, 0);
 		}
 	}
 }
@@ -294,17 +295,17 @@ register x,y;
 nosee(x,y)
 register x,y;
 {
-	register struct rm *room;
+	register rmref room;
 
 	if(!isok(x,y)) return;
-	room = &levl[x][y];
+	room = rm_at(x,y);
 #ifdef DGK
-	if(room->scrsym == symbol.room && !room->lit && !Blind) {
+	if(rm_scrsym(room) == symbol.room && !rm_lit(room) && !Blind) {
 #else
-	if(room->scrsym == '.' && !room->lit && !Blind) {
+	if(rm_scrsym(room) == '.' && !rm_lit(room) && !Blind) {
 #endif
-		room->scrsym = ' ';
-		room->new = 1;
+		rm_set_scrsym(room, ' ');
+		rm_set_new(room, 1);
 		on_scr(x,y);
 	}
 }

@@ -107,7 +107,7 @@ register struct monst *mtmp;
 					Monnam(mtmp));
 				u.ustuck = mtmp;
 			} else if(u.ustuck == mtmp &&
-			    levl[mtmp->mx][mtmp->my].typ == POOL) {
+			    lev_typ(mtmp->mx,mtmp->my) == POOL) {
 				pline("%s drowns you ...", Monnam(mtmp));
 				done("drowned");
 			}

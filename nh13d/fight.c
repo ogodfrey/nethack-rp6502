@@ -446,16 +446,16 @@ register struct monst *mtmp;
 	if(mtmp->mimic){
 		if(!u.ustuck && !mtmp->mflee) u.ustuck = mtmp;
 #ifdef DGK
-		if (levl[u.ux+u.dx][u.uy+u.dy].scrsym == symbol.door)
+		if (lev_scrsym(u.ux+u.dx,u.uy+u.dy) == symbol.door)
 		    if (okdoor(u.ux+u.dx, u.uy+u.dy))
 			pline("The door actually was %s.", defmonnam(mtmp));
 		    else  pline("That spellbook was %s.", defmonnam(mtmp));
-		else if (levl[u.ux+u.dx][u.uy+u.dy].scrsym == '$')
+		else if (lev_scrsym(u.ux+u.dx,u.uy+u.dy) == '$')
 			pline("The chest was %s!", defmonnam(mtmp));
 		else
 			pline("Wait! That's %s!",defmonnam(mtmp));
 #else
-		switch(levl[u.ux+u.dx][u.uy+u.dy].scrsym){
+		switch(lev_scrsym(u.ux+u.dx,u.uy+u.dy)){
 		case '+':
 			if (okdoor(u.ux+u.dx, u.uy+u.dy))
 				pline("The door actually was %s.", defmonnam(mtmp));

@@ -39,7 +39,7 @@ movemon()
 		/* most monsters drown in pools */
 		{ boolean inpool, iseel;
 
-		  inpool = (levl[mtmp->mx][mtmp->my].typ == POOL);
+		  inpool = (lev_typ(mtmp->mx,mtmp->my) == POOL);
 		  iseel = (mtmp->data->mlet == ';');
 		  if(inpool && !iseel) {
 			if(cansee(mtmp->mx,mtmp->my))
@@ -168,7 +168,7 @@ register struct obj *otmp;
 	while(gold = g_at(mtmp->mx, mtmp->my)){
 		mtmp->mgold += gold->amount;
 		freegold(gold);
-		if(levl[mtmp->mx][mtmp->my].scrsym == '$')
+		if(lev_scrsym(mtmp->mx,mtmp->my) == '$')
 			newsym(mtmp->mx, mtmp->my);
 	}
 }
@@ -188,7 +188,7 @@ register struct obj *otmp;
 		freeobj(otmp);
 		mpickobj(mtmp, otmp);
 #ifndef KAA
-		if(levl[mtmp->mx][mtmp->my].scrsym == GEM_SYM)
+		if(lev_scrsym(mtmp->mx,mtmp->my) == GEM_SYM)
 #endif
 			newsym(mtmp->mx, mtmp->my);	/* %% */
 		return;	/* pick only one object */
@@ -208,7 +208,7 @@ long info[9], flag;
 
 	x = mon->mx;
 	y = mon->my;
-	nowtyp = levl[x][y].typ;
+	nowtyp = lev_typ(x,y);
 
 	pool = (mon->data->mlet == ';');
 nexttry:	/* eels prefer the water, but if there is no water nearby,
@@ -220,9 +220,9 @@ nexttry:	/* eels prefer the water, but if there is no water nearby,
 	for(nx = x-1; nx <= x+1; nx++) for(ny = y-1; ny <= y+1; ny++)
 	if(nx != x || ny != y) if(isok(nx,ny))
 #ifdef ROCKMOLE
-	if(!IS_ROCK(ntyp = levl[nx][ny].typ) || (flag & ALLOW_WALL))
+	if(!IS_ROCK(ntyp = lev_typ(nx,ny)) || (flag & ALLOW_WALL))
 #else
-	if(!IS_ROCK(ntyp = levl[nx][ny].typ))
+	if(!IS_ROCK(ntyp = lev_typ(nx,ny)))
 #endif
 	if(!(nx != x && ny != y && (nowtyp == DOOR || ntyp == DOOR)))
 	if((ntyp == POOL) == pool) {
@@ -549,7 +549,7 @@ int	dest;
 	if(!letter(tmp) || (!index("mw", tmp) && !rn2(3))) tmp = 0;
 #endif
 
-	if(ACCESSIBLE(levl[x][y].typ))	/* might be mimic in wall or dead eel*/
+	if(ACCESSIBLE(lev_typ(x,y)))	/* might be mimic in wall or dead eel*/
 	    if(x != u.ux || y != u.uy) {  /* might be here after swallowed */
 #ifdef KAA
 		if(stoned) {
@@ -711,7 +711,7 @@ register struct monst *mtmp;
 	   && !mtmp->mcan && !cansee(mtmp->mx, mtmp->my)
 	   && !rn2(3)) {
 		mtmp->mimic = 1;
-		mtmp->mappearance = (levl[mtmp->mx][mtmp->my].typ == DOOR) ? DOOR_SYM : '$';
+		mtmp->mappearance = (lev_typ(mtmp->mx,mtmp->my) == DOOR) ? DOOR_SYM : '$';
 		return(1);
 	   }
 
@@ -719,7 +719,7 @@ register struct monst *mtmp;
 	   && !mtmp->mcan && !cansee(mtmp->mx, mtmp->my)
 	   && !rn2(3))  {
 
-		if(levl[mtmp->mx][mtmp->my].typ == ROOM)  {
+		if(lev_typ(mtmp->mx,mtmp->my) == ROOM)  {
 
 			maketrap(mtmp->mx, mtmp->my, PIERC);
 			mondead(mtmp);

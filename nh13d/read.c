@@ -417,7 +417,7 @@ seffects(sobj)
 		for(zx = 0; zx < COLNO; zx++) for(zy = 0; zy < ROWNO; zy++)
 		    if(!confused || rn2(7))
 			if(!cansee(zx,zy))
-			    levl[zx][zy].seen = 0;
+			    lev_set_seen(zx,zy, 0);
 		docrt();
 		pline("Who was that Maude person anyway?");
 #ifdef SPELLS
@@ -517,8 +517,8 @@ register boolean on;
 	/* first produce the text (provided he is not blind) */
 	if(Blind) goto do_it;
 	if(!on) {
-		if(u.uswallow || !xdnstair || levl[u.ux][u.uy].typ == CORR ||
-		    !levl[u.ux][u.uy].lit) {
+		if(u.uswallow || !xdnstair || lev_typ(u.ux,u.uy) == CORR ||
+		    !lev_lit(u.ux,u.uy)) {
 			pline("It seems even darker in here than before.");
 			return;
 		} else
@@ -536,10 +536,10 @@ register boolean on;
 		pline("The cave lights up around you, then fades.");
 		return;
 #else
-		if(levl[u.ux][u.uy].typ == CORR) {
+		if(lev_typ(u.ux,u.uy) == CORR) {
 		    pline("The corridor lights up around you, then fades.");
 		    return;
-		} else if(levl[u.ux][u.uy].lit) {
+		} else if(lev_lit(u.ux,u.uy)) {
 		    pline("The light here seems better now.");
 		    return;
 		} else
@@ -551,30 +551,30 @@ do_it:
 #ifdef QUEST
 	return;
 #else
-	if(levl[u.ux][u.uy].lit == on)
+	if(lev_lit(u.ux,u.uy) == on)
 		return;
-	if(levl[u.ux][u.uy].typ == DOOR) {
-		if(IS_ROOM(levl[u.ux][u.uy+1].typ)) zy = u.uy+1;
-		else if(IS_ROOM(levl[u.ux][u.uy-1].typ)) zy = u.uy-1;
+	if(lev_typ(u.ux,u.uy) == DOOR) {
+		if(IS_ROOM(lev_typ(u.ux,u.uy+1))) zy = u.uy+1;
+		else if(IS_ROOM(lev_typ(u.ux,u.uy-1))) zy = u.uy-1;
 		else zy = u.uy;
-		if(IS_ROOM(levl[u.ux+1][u.uy].typ)) zx = u.ux+1;
-		else if(IS_ROOM(levl[u.ux-1][u.uy].typ)) zx = u.ux-1;
+		if(IS_ROOM(lev_typ(u.ux+1,u.uy))) zx = u.ux+1;
+		else if(IS_ROOM(lev_typ(u.ux-1,u.uy))) zx = u.ux-1;
 		else zx = u.ux;
 	} else {
 		zx = u.ux;
 		zy = u.uy;
 	}
-	for(seelx = u.ux; (num = levl[seelx-1][zy].typ) != CORR && num != 0;
+	for(seelx = u.ux; (num = lev_typ(seelx-1,zy)) != CORR && num != 0;
 		seelx--);
-	for(seehx = u.ux; (num = levl[seehx+1][zy].typ) != CORR && num != 0;
+	for(seehx = u.ux; (num = lev_typ(seehx+1,zy)) != CORR && num != 0;
 		seehx++);
-	for(seely = u.uy; (num = levl[zx][seely-1].typ) != CORR && num != 0;
+	for(seely = u.uy; (num = lev_typ(zx,seely-1)) != CORR && num != 0;
 		seely--);
-	for(seehy = u.uy; (num = levl[zx][seehy+1].typ) != CORR && num != 0;
+	for(seehy = u.uy; (num = lev_typ(zx,seehy+1)) != CORR && num != 0;
 		seehy++);
 	for(zy = seely; zy <= seehy; zy++)
 		for(zx = seelx; zx <= seehx; zx++) {
-			levl[zx][zy].lit = on;
+			lev_set_lit(zx,zy, on);
 			if(!Blind && dist(zx,zy) > 2)
 				if(on) prl(zx,zy); else nosee(zx,zy);
 		}
@@ -644,38 +644,39 @@ do_genocide()
 
 do_mapping()
 {
-	register struct rm *lev;
+	register rmref lev;
 	register int num, zx, zy;
 
 	for(zy = 0; zy < ROWNO; zy++)
 	    for(zx = 0; zx < COLNO; zx++) {
 
 		if((Confusion != 0) && rn2(7)) continue;
-		lev = &(levl[zx][zy]);
-		if((num = lev->typ) == 0)	continue;
+		lev = rm_at(zx,zy);
+		if((num = rm_typ(lev)) == 0)	continue;
 
 		if(num == SCORR) {
-			lev->typ = CORR;
+			rm_set_typ(lev, CORR);
 #ifdef DGK
-			lev->scrsym = symbol.corr;
+			rm_set_scrsym(lev, symbol.corr);
 #else
-			lev->scrsym = CORR_SYM;
+			rm_set_scrsym(lev, CORR_SYM);
 #endif
 		} else	if(num == SDOOR) {
-			lev->typ = DOOR;
+			rm_set_typ(lev, DOOR);
 #ifdef DGK
-			lev->scrsym = symbol.door;
+			rm_set_scrsym(lev, symbol.door);
 #else
-			lev->scrsym = '+';
+			rm_set_scrsym(lev, '+');
 #endif
 		/* do sth in doors ? */
-		} else if(lev->seen) continue;
+		} else if(rm_seen(lev)) continue;
 #ifndef QUEST
 		if(num != ROOM)
 #endif
 		{
-			lev->seen = lev->new = 1;
-			if(lev->scrsym == ' ' || !lev->scrsym)	newsym(zx,zy);
+			rm_set_new(lev, 1);
+			rm_set_seen(lev, 1);
+			if(rm_scrsym(lev) == ' ' || !rm_scrsym(lev))	newsym(zx,zy);
 			else	on_scr(zx,zy);
 		}
 	    }

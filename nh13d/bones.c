@@ -167,8 +167,10 @@ register fd,x,y,ok;
 		}
 #endif
 		getlev(fd, 0, dlevel);
-		for(x = 0; x < COLNO; x++) for(y = 0; y < ROWNO; y++)
-			levl[x][y].seen = levl[x][y].new = 0;
+		for(x = 0; x < COLNO; x++) for(y = 0; y < ROWNO; y++) {
+			lev_set_new(x,y, 0);
+			lev_set_seen(x,y, 0);
+		}
 	}
 	(void) close(fd);
 #ifdef WIZARD

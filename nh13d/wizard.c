@@ -261,7 +261,7 @@ register struct monst *mtmp;
 		 */
 		for (x = mtmp->mx, y = mtmp->my; x != u.ux || y != u.uy;
 				x += sgn(tx), y += sgn(ty))
-			if (!ACCESSIBLE(levl[x][y].typ))
+			if (!ACCESSIBLE(lev_typ(x,y)))
 				return(1);
 
 		switch(mtmp->data->mlet) {

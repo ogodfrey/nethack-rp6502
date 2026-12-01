@@ -210,8 +210,8 @@ int type;
 
 		sx = sroom->lx + (rn2(sroom->hx - sroom->lx));
 		sy = sroom->ly + (rn2(sroom->hy - sroom->ly));
-		levl[sx][sy].typ = THRONE;
-		levl[sx][sy].scrsym = THRONE_SYM;
+		lev_set_typ(sx,sy, THRONE);
+		lev_set_scrsym(sx,sy, THRONE_SYM);
 		mkgold((long) rn1(50 * dlevel,10), sx, sy);
 	}
 #endif
@@ -247,8 +247,8 @@ mkswamp()	/* Michiel Huisjes & Fred de Wilde */
 		for(sy = sroom->ly; sy <= sroom->hy; sy++)
 		if((sx+sy)%2 && !o_at(sx,sy) && !t_at(sx,sy)
 			     && !m_at(sx,sy) && !nexttodoor(sx,sy)){
-			levl[sx][sy].typ = POOL;
-			levl[sx][sy].scrsym = POOL_SYM;
+			lev_set_typ(sx,sy, POOL);
+			lev_set_scrsym(sx,sy, POOL_SYM);
 			if(!eelct || !rn2(4)) {
 				(void) makemon(PM_EEL, sx, sy);
 				eelct++;
@@ -261,10 +261,10 @@ nexttodoor(sx,sy)
 register sx,sy;
 {
 	register dx,dy;
-	register struct rm *lev;
+	register rmref lev;
 	for(dx = -1; dx <= 1; dx++) for(dy = -1; dy <= 1; dy++)
-		if((lev = &levl[sx+dx][sy+dy])->typ == DOOR ||
-		    lev->typ == SDOOR || lev->typ == LDOOR)
+		if(rm_typ(lev = rm_at(sx+dx,sy+dy)) == DOOR ||
+		    rm_typ(lev) == SDOOR || rm_typ(lev) == LDOOR)
 			return(1);
 	return(0);
 }

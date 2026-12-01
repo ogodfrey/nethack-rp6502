@@ -38,7 +38,7 @@ static
 restfakecorr()
 {
 	register fcx,fcy,fcbeg;
-	register struct rm *crm;
+	register rmref crm;
 
 	while((fcbeg = EGD->fcbeg) < EGD->fcend) {
 		fcx = EGD->fakecorr[fcbeg].fx;
@@ -46,9 +46,9 @@ restfakecorr()
 		if((u.ux == fcx && u.uy == fcy) || cansee(fcx,fcy) ||
 		   m_at(fcx,fcy))
 			return;
-		crm = &levl[fcx][fcy];
-		crm->typ = EGD->fakecorr[fcbeg].ftyp;
-		if(!crm->typ) crm->seen = 0;
+		crm = rm_at(fcx,fcy);
+		rm_set_typ(crm, EGD->fakecorr[fcbeg].ftyp);
+		if(!rm_typ(crm)) rm_set_seen(crm, 0);
 		newsym(fcx,fcy);
 		EGD->fcbeg++;
 	}
@@ -96,7 +96,7 @@ register tmp = inroom(u.ux, u.uy);
 	      if(y != u.uy-dd && y != u.uy+dd && x != u.ux-dd)
 		x = u.ux+dd;
 	      if(x < 0 || x > COLNO-1) continue;
-	      if(levl[x][y].typ == CORR) goto fnd;
+	      if(lev_typ(x,y) == CORR) goto fnd;
 	    }
 	  }
 	}
@@ -108,7 +108,7 @@ fnd:
 
 	/* next find a good place for a door in the wall */
 	x = u.ux; y = u.uy;
-	while(levl[x][y].typ == ROOM) {
+	while(lev_typ(x,y) == ROOM) {
 		register int dx,dy;
 
 		dx = (gx > x) ? 1 : (gx < x) ? -1 : 0;
@@ -156,8 +156,8 @@ fnd:
 	EGD->fcbeg = 0;
 	EGD->fakecorr[0].fx = x;
 	EGD->fakecorr[0].fy = y;
-	EGD->fakecorr[0].ftyp = levl[x][y].typ;
-	levl[x][y].typ = DOOR;
+	EGD->fakecorr[0].ftyp = lev_typ(x,y);
+	lev_set_typ(x,y, DOOR);
 	EGD->fcend = 1;
     }
 }
@@ -165,7 +165,7 @@ fnd:
 gd_move(){
 register int x,y,dx,dy,gx,gy,nx,ny,typ;
 register struct fakecorridor *fcp;
-register struct rm *crm;
+register rmref crm;
 	if(!guard || gdlevel != dlevel){
 		impossible("Where is the guard?");
 		return(2);	/* died */
@@ -182,7 +182,7 @@ register struct rm *crm;
 	for(nx = x-1; nx <= x+1; nx++) for(ny = y-1; ny <= y+1; ny++) {
 	    if(nx == x || ny == y) if(nx != x || ny != y)
 	    if(isok(nx,ny))
-	    if(!IS_WALL(typ = (crm = &levl[nx][ny])->typ) && typ != POOL) {
+	    if(!IS_WALL(typ = rm_typ(crm = rm_at(nx,ny))) && typ != POOL) {
 		register int i;
 		for(i = EGD->fcbeg; i < EGD->fcend; i++)
 			if(EGD->fakecorr[i].fx == nx &&
@@ -193,7 +193,7 @@ register struct rm *crm;
 		/* seems we found a good place to leave him alone */
 		EGD->gddone = 1;
 		if(ACCESSIBLE(typ)) goto newpos;
-		crm->typ = (typ == SCORR) ? CORR : DOOR;
+		rm_set_typ(crm, (typ == SCORR) ? CORR : DOOR);
 		goto proceed;
 	    }
     nextnxy:	;
@@ -206,12 +206,12 @@ register struct rm *crm;
 	dy = (gy > y) ? 1 : (gy < y) ? -1 : 0;
 	if(abs(gx-x) >= abs(gy-y)) nx += dx; else ny += dy;
 
-	while((typ = (crm = &levl[nx][ny])->typ) != 0) {
+	while((typ = rm_typ(crm = rm_at(nx,ny))) != 0) {
 	/* in view of the above we must have IS_WALL(typ) or typ == POOL */
 	/* must be a wall here */
 		if(isok(nx+nx-x,ny+ny-y) && typ != POOL &&
-		    ZAP_POS(levl[nx+nx-x][ny+ny-y].typ)){
-			crm->typ = DOOR;
+		    ZAP_POS(lev_typ(nx+nx-x,ny+ny-y))){
+			rm_set_typ(crm, DOOR);
 			goto proceed;
 		}
 		if(dy && nx != x) {
@@ -223,10 +223,10 @@ register struct rm *crm;
 			continue;
 		}
 		/* I don't like this, but ... */
-		crm->typ = DOOR;
+		rm_set_typ(crm, DOOR);
 		goto proceed;
 	}
-	crm->typ = CORR;
+	rm_set_typ(crm, CORR);
 proceed:
 	if(cansee(nx,ny)) {
 		mnewsym(nx,ny);

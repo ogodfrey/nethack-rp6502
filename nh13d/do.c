@@ -279,7 +279,7 @@ register boolean at_stairs;
 	    do {
 		u.ux = rnd(COLNO-1);
 		u.uy = rn2(ROWNO);
-	    } while(levl[u.ux][u.uy].typ != ROOM ||
+	    } while(lev_typ(u.ux,u.uy) != ROOM ||
 			m_at(u.ux,u.uy));
 	    if(Punished){
 		if(uwep != uball && !up /* %% */ && rn2(5)){

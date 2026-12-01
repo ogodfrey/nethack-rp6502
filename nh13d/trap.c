@@ -463,11 +463,11 @@ float_up(){
 }
 
 float_down(){
-	register struct rm *tmpr;
+	register rmref tmpr;
 	register struct trap *trap;
 	
 	/* check for falling into pool - added by GAN 10/20/86 */
-	if(IS_POOL(levl[u.ux][u.uy].typ) && !Levitation)
+	if(IS_POOL(lev_typ(u.ux,u.uy)) && !Levitation)
 		drown();
 
 	pline("You float gently to the ground.");
@@ -555,7 +555,7 @@ register int nux,nuy;
 		docrt();
 	}
 	nomul(0);
-	if(IS_POOL(levl[nux][nuy].typ) && !Levitation)
+	if(IS_POOL(lev_typ(nux,nuy)) && !Levitation)
 		drown();
 	(void) inshop();
 	pickup(1);
@@ -567,14 +567,14 @@ teleok(x,y) register int x,y; {	/* might throw him into a POOL
 				 */
 #ifdef STUPID
 	boolean	tmp1, tmp2, tmp3;
-	tmp1 = isok(x,y) && !IS_ROCK(levl[x][y].typ) && !m_at(x,y);
+	tmp1 = isok(x,y) && !IS_ROCK(lev_typ(x,y)) && !m_at(x,y);
 	tmp2 = !sobj_at(ENORMOUS_ROCK,x,y) && !t_at(x,y);
-	tmp3 = !(IS_POOL(levl[x][y].typ) && !Levitation);
+	tmp3 = !(IS_POOL(lev_typ(x,y)) && !Levitation);
 	return(tmp1 && tmp2 && tmp3);
 #else
-	return( isok(x,y) && !IS_ROCK(levl[x][y].typ) && !m_at(x,y) &&
+	return( isok(x,y) && !IS_ROCK(lev_typ(x,y)) && !m_at(x,y) &&
 		!sobj_at(ENORMOUS_ROCK,x,y) && !t_at(x,y) &&
-		!(IS_POOL(levl[x][y].typ) && !Levitation)
+		!(IS_POOL(lev_typ(x,y)) && !Levitation)
 	);
 #endif
 	/* Note: gold is permitted (because of vaults) */
@@ -823,7 +823,7 @@ drown()
 
 		pline("You attempt a teleport spell.");	/* utcsri!carroll */
 		(void) dotele();
-		if(!IS_POOL(levl[u.ux][u.uy].typ)) return;
+		if(!IS_POOL(lev_typ(u.ux,u.uy))) return;
 	}
 	pline("You drown.");
 	pline("You die...");
