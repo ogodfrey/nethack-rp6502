@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Compile every nethack_objs module to llvm-mos assembly (-S).
+"""Compile every module of a CMake object library to llvm-mos assembly (-S).
 
-    ovlasm.py BUILDDIR OUTDIR
+    ovlasm.py BUILDDIR OUTDIR [TARGET]
 
 BUILDDIR is a CMake build directory configured with CMAKE_EXPORT_COMPILE_COMMANDS
-(the llvm-mos presets do). Each nethack_objs entry is rerun with the same flags,
+(the llvm-mos presets do). TARGET is the object library (default nethack_objs;
+nh13d_objs for NetHack 1.3d). Each of its entries is rerun with the same flags,
 -c replaced by -S, and written to OUTDIR/<module>.s, where <module> is the source
 path with '/' replaced by '_' (e.g. src_allmain.s). The packer (ovlpack.py)
 reads these files; the object files are not used.
@@ -40,12 +41,15 @@ def asm_command(entry, outdir):
 
 
 def main():
+    global TARGET
     builddir, outdir = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+    if len(sys.argv) > 3:
+        TARGET = sys.argv[3] + '.dir/'
     with open(os.path.join(builddir, 'compile_commands.json')) as f:
         entries = json.load(f)
     mods = [e for e in entries if TARGET in e.get('output', '')]
     if not mods:
-        raise SystemExit('no nethack_objs entries in compile_commands.json')
+        raise SystemExit('no %s entries in compile_commands.json' % TARGET[:-5])
     os.makedirs(outdir, exist_ok=True)
     jobs = [asm_command(e, outdir) + (e['directory'],) for e in mods]
 

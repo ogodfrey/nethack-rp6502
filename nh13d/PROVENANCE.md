@@ -13,8 +13,8 @@ This folder holds NetHack 1.3d (1987), the base chosen for the RP6502 port on
   (see `README.revived`), plus additions for a public game server: dump logs,
   a live log, an extended score log and simple mail. The RP6502 build turns
   those additions off.
-- **First commit:** the import commit contains the upstream files unchanged,
-  so `git diff <import commit> -- nh13d` shows every port change.
+- **Import commits:** `47c7cc54e` and `b539471cd` contain the upstream files
+  unchanged, so `git diff b539471cd -- nh13d` shows every port change.
 
 ## Terms
 

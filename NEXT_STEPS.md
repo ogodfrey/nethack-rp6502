@@ -92,22 +92,78 @@ changes:
   layer.
 - 0.41: emulator scripts can use every program symbol, file errors follow
   POSIX more closely, and the tools and compilers should be updated.
-- Installed here: emulator 0.42 and llvm-mos `a5c31b24a`. They were left as
-  they are so that these figures compare with the 3.6.7 figures. Update them
-  as a separate step and rerun `basespike.sh`.
+- Tools (updated 2026-12-01): llvm-mos is now `ae72e4984`; the previous
+  `a5c31b24a` is kept beside it as `~/.rp6502/llvm-mos.a5c31b2`. The storage
+  test, the XRAM plane test and `basespike.sh` give the same results with
+  the new compiler. Emulator 0.44 was downloaded (checksum verified) but does
+  not start in this WSL install: it needs `libpulse.so.0`. Emulator 0.42 is
+  still the active one; 0.44 is kept as `rp6502-emu-0.44`. Installing the
+  `libpulse0` package would enable it.
+
+## NetHack 1.3d port: linked status (2026-12-01)
+
+The source is in [nh13d/](nh13d/) (see [PROVENANCE.md](nh13d/PROVENANCE.md)).
+`config.h` has an RP6502 platform that is neither UNIX nor MSDOS; the
+platform files are `rpmain.c`, `rptty.c` and `rpunix.c`. CMake targets:
+`nh13d_objs` (all 66 modules compile) and `nh13d` (a plain link for
+measurement; it fails on region overflow by design and writes `nh13d.map`).
+
+**Nothing has run yet.** These are link results.
+
+Plain link (`mapsizes.py build/llvm-mos/release/nh13d.map`): text 316,533,
+rodata 50,011, data 7,934, bss 14,355. Every symbol resolves; the llvm-mos
+library supplies the file, time and signal functions the game uses.
+
+Overlay link with one 8 KB slot, strings left in the overlays, nothing moved
+to XRAM (`ovlasm.py build/llvm-mos/release ASM nh13d_objs`, then `ovlpack.py`
+`plan ASM OUT 8192 1`, `emit`, `link`): 37 overlays, 522 descriptors, 74
+thunks. The resident part is **3,410 B over RAM**. For comparison, the 3.6.7
+link was 22,424 B over after all its moves. Resident sizes: text 27,813,
+rodata 9,381, data 7,938, bss 14,740 plus the 8,192 B slot.
+
+Largest resident items (`mapsizes.py OUT/resident.map --top 16`), which are
+the levers:
+
+| Item | Bytes | What to do |
+|---|---|---|
+| `levl` (bss) | 8,800 | Move to XRAM behind accessors (236 uses) |
+| `objects` (data) | 5,238 | Move to XRAM or a ROM-backed cache |
+| `scanf` engine, `fscanf`, `sscanf` (text) | 4,347 | Parse the score file by hand |
+| `main` (text) | 3,205 | The turn loop is inside `main`; split it out |
+| `qsort` (text) | 1,809 | A small sort, as `rp6502sort.h` did for 3.6.7 |
+| Twelve 256-byte static buffers (bss) | about 3,000 | Shrink `BUFSZ` where safe |
+| Resident strings (rodata) | 9,147 | Names in `objects`/`mons` and shared literals; the string store takes the literals |
+
+The first five total about 23 KB. Taking them leaves about 20 KB for heap and
+stack against an estimated need of about 13 KB. Real bitfields (`Bitfield` in
+`config.h` is a whole byte in this copy) would add more.
+
+**Must be fixed before the game can run: calling convention.** The source has
+no prototypes, and `pline`, `panic`, `impossible` and `error` take variable
+arguments the pre-ANSI way (nine fixed pointer parameters). llvm-mos passes
+pointers and integers in different registers, so an integer passed where the
+callee declared a pointer arrives in the wrong place. The same applies to any
+call whose argument type differs from the parameter type, such as a bare `0`
+for a pointer. The fix is prototypes for every function (generated from the
+definitions, for example with libclang) and real `stdarg` versions of those
+four functions; the compiler then reports every mismatched call.
 
 **Next stages.**
 
 1. Base chosen (user, 2026-12-01): **NetHack 1.3d** is the target. Hack
-   1.0.3 is the fallback if the linked RAM figure for 1.3d does not hold.
-   Start from a copy with the server additions turned off (`DUMP_LOG`,
-   `DUMP_TEXT_LOG`, the `LIVELOG` defines, `SIMPLE_MAIL`, `MAIL`).
-2. Update the emulator and compiler, then link a resident set for the chosen
-   base and measure real RAM use, with heap and stack in the budget.
-3. Get a first level playable on the emulator before any further
-   optimization, and measure the overlay loads per turn there.
-4. Run on hardware and measure turn latency.
-5. Verify the whole game by comparing host and emulator autoplay runs.
+   1.0.3 is the fallback if 1.3d cannot be made to fit. Done: imported,
+   configured, compiled and link-measured (above).
+2. Fix the calling convention (prototypes and `stdarg`), above.
+3. Route strings through the string store (`strtab.py`): with one slot a
+   caller's overlay is evicted during a call, so a string inside it must not
+   be passed down. Literals that are stored for later (`killer`, `nomovemsg`,
+   `occtxt`) must stay in RAM or be copied; the store's ring holds a string
+   for eight fetches only.
+4. Free RAM with the table above, starting with `levl` and `objects` in XRAM.
+5. Package the ROM (overlay file, descriptors, the data files as assets) and
+   get a first level playable on the emulator. Measure overlay loads per turn.
+6. Run on hardware and measure turn latency.
+7. Verify the whole game by comparing host and emulator autoplay runs.
 
 ## Current state
 
