@@ -699,6 +699,7 @@ nextclass:
 	cornline(2, any);
 }
 
+#ifdef DUMP_LOG
 dump_inventory()
 {
 	char *lets = NULL;
@@ -754,6 +755,7 @@ nextclass:
 	any[ct] = 0;
 	dump("", "");
 }
+#endif /* DUMP_LOG */
 
 dotypeinv ()				/* free after Robert Viduya */
 /* Changed to one type only, so he doesnt have to type cr */

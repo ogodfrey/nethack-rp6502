@@ -405,11 +405,13 @@ def cmd_stats(argv):
 
 def cmd_plan(argv):
     """plan ASMDIR OUTDIR SLOT_BYTES NSLOTS [--resident SPEC,SPEC...]
-                                           [--strings-resident]
+                                           [--strings-resident] [--fill PCT]
 
     Packs the functions into overlays of at most SLOT_BYTES (first fit, in
     source order: modules in name order, so a module's functions tend to share
-    overlays).
+    overlays). The sizes are estimates, and link rejects an overlay whose
+    real size exceeds the slot, so --fill PCT packs each overlay to that
+    percentage of the slot only (default 100).
     The runtime (names starting with __) and main stay resident, and so does
     every function named by --resident: a SPEC is a function name,
     module/name, or module/* for a whole module. A function larger than
@@ -423,6 +425,7 @@ def cmd_plan(argv):
     slot, nslots = int(argv[2]), int(argv[3])
     specs = set()
     strings_resident = False
+    fill_pct = 100
     rest = argv[4:]
     while rest:
         if rest[0] == '--resident' and len(rest) > 1:
@@ -431,8 +434,14 @@ def cmd_plan(argv):
         elif rest[0] == '--strings-resident':
             strings_resident = True
             rest = rest[1:]
+        elif rest[0] == '--fill' and len(rest) > 1:
+            fill_pct = int(rest[1])
+            rest = rest[2:]
         else:
             raise SystemExit('plan: unknown argument %s' % rest[0])
+    # Sizes here are estimates from the assembly; the link checks the real
+    # size of each overlay against the slot, so leave room with --fill.
+    cap = slot * fill_pct // 100
 
     def stays(it):
         return (it.name.startswith('__') or it.name == 'main'
@@ -448,6 +457,8 @@ def cmd_plan(argv):
                          for hdr, lines in it.blocks[1:])
                 it.size = text_size(it) + jt
                 items.append(it)
+    # A function between the fill limit and the slot size gets an overlay
+    # to itself; only one over the slot size cannot be placed.
     too_big = [it for it in items if it.size > slot and not stays(it)]
     if too_big:
         for it in sorted(too_big, key=lambda t: -t.size)[:20]:
@@ -460,7 +471,7 @@ def cmd_plan(argv):
             resident.append(it)
             continue
         for i, used in enumerate(fill):
-            if used + it.size <= slot:
+            if used + it.size <= cap:
                 bins[i].append(it)
                 fill[i] += it.size
                 break

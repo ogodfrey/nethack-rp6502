@@ -19,6 +19,8 @@
 #   RESIDENT  functions kept out of the overlays, as ovlpack.py plan
 #             --resident takes them (default: the string reader and the key
 #             reader, which are called from everywhere)
+#   FILL      how full the planner packs each overlay, in percent of the slot
+#             (default 94: its size estimates run about 3% low)
 #
 # If the resident part does not fit RAM, the link step fails after writing
 # OUT/resident.map; the script then prints the sizes and exits 1.
@@ -28,6 +30,7 @@ NSLOTS=${2:-1}
 BUILD=${BUILD:-build/llvm-mos/release}
 OUT=${OUT:-build/nh13d}
 RESIDENT=${RESIDENT:-sys_rp6502_msgfetch/*,rptty/rp_getch}
+FILL=${FILL:-94}
 T=sys/rp6502/tools
 cd "$ROOT" || exit 1
 if [ -z "$MOS_BIN" ]; then
@@ -50,7 +53,7 @@ cc -std=gnu89 -w -o "$OUT/dat/makedefs" nh13d/makedefs.c nh13d/alloc.c 2> "$OUT/
 python3 $T/ovlasm.py "$BUILD" "$OUT/asm" nh13d_objs | tail -n 1
 # The literals that strtab.py left in the code are the ones the game may
 # store, so they must not live in an overlay: --strings-resident.
-python3 $T/ovlpack.py plan "$OUT/asm" "$OUT" "$SLOT" "$NSLOTS" --resident "$RESIDENT" --strings-resident || exit 1
+python3 $T/ovlpack.py plan "$OUT/asm" "$OUT" "$SLOT" "$NSLOTS" --resident "$RESIDENT" --strings-resident --fill "$FILL" || exit 1
 python3 $T/ovlpack.py emit "$OUT/asm" "$OUT/plan.json" "$OUT" || exit 1
 ASSETS="--asset msg.dat=$MSG/msg.dat --asset msg.idx=$MSG/msg.idx
  --asset rumors=$OUT/dat/rumors --asset data=$OUT/dat/data
