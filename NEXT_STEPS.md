@@ -98,8 +98,10 @@ changes:
 
 **Next stages.**
 
-1. Choose the base. Recommendation: NetHack 1.3d as the target, with Hack
-   1.0.3 as the fallback if the linked RAM figure for 1.3d does not hold.
+1. Base chosen (user, 2026-12-01): **NetHack 1.3d** is the target. Hack
+   1.0.3 is the fallback if the linked RAM figure for 1.3d does not hold.
+   Start from a copy with the server additions turned off (`DUMP_LOG`,
+   `DUMP_TEXT_LOG`, the `LIVELOG` defines, `SIMPLE_MAIL`, `MAIL`).
 2. Update the emulator and compiler, then link a resident set for the chosen
    base and measure real RAM use, with heap and stack in the budget.
 3. Get a first level playable on the emulator before any further
