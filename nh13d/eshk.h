@@ -6,7 +6,7 @@
 struct bill_x {
 	unsigned bo_id;
 	Bitfield(useup,1);
-	Bitfield(bquan,7);
+	Bitfield(bquan,8);	/* 8 bits: it is given obj->quan, a whole byte */
 	unsigned price;		/* price per unit */
 };
 

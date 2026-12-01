@@ -71,7 +71,11 @@ xchar lev;
 #endif
 	bwrite(fd,(char *) &hackpid,sizeof(hackpid));
 	bwrite(fd,(char *) &lev,sizeof(lev));
+#ifdef LEVL_XRAM
+	levl_bwrite(fd);
+#else
 	bwrite(fd,(char *) levl,sizeof(levl));
+#endif
 #ifdef DGK
 	bwrite(fd, (char *) &symbol, sizeof(symbol));
 #endif
@@ -133,6 +137,44 @@ register unsigned num;
 		panic("cannot write %u bytes to file #%d", num, fd);
 }
 
+#ifdef LEVL_XRAM
+/*
+ * The level map is in XRAM (see rm.h): the RIA moves it between XRAM and
+ * the file, so it does not pass through RAM.
+ */
+#include "rpxram.h"
+extern int read_xram(unsigned, unsigned, int);
+extern int write_xram(unsigned, unsigned, int);
+
+levl_bwrite(fd)
+register fd;
+{
+	if(write_xram(LEVL_XRAM_ADDR, LEVL_XRAM_SIZE, fd) != LEVL_XRAM_SIZE)
+		panic("cannot write %u bytes to file #%d",
+			(unsigned) LEVL_XRAM_SIZE, fd);
+}
+
+levl_mread(fd)
+register fd;
+{
+	register int rlen;
+	extern boolean restoring;
+
+	rlen = read_xram(LEVL_XRAM_ADDR, LEVL_XRAM_SIZE, fd);
+	if(rlen != LEVL_XRAM_SIZE){
+		pline("Read %d instead of %u bytes.\n", rlen,
+			(unsigned) LEVL_XRAM_SIZE);
+		if(restoring) {
+			(void) unlink(SAVEF);
+			error("Error restoring old game.");
+		}
+		panic("Error reading level file.");
+	}
+	/* the cell for positions off the map is not in the file */
+	__rm_setf(LEVL_XRAM_SINK, 0xff, 0);
+	__rm_setsym(LEVL_XRAM_SINK, 0);
+}
+#endif /* LEVL_XRAM */
 saveobjchn(fd,otmp)
 register fd;
 register struct obj *otmp;
@@ -307,7 +349,11 @@ xchar lev;
 
 	fgold = 0;
 	ftrap = 0;
+#ifdef LEVL_XRAM
+	levl_mread(fd);
+#else
 	mread(fd, (char *) levl, sizeof(levl));
+#endif
 #ifdef DGK
 	/* Corners are poorly implemented.  They only exist in the
 	 * scrsym field of each dungeon element.  So we have to go
@@ -320,9 +366,9 @@ xchar lev;
 	if (memcmp((char *) &osymbol, (char *) &symbol, sizeof (symbol))) {
 		for (x = 0; x < COLNO; x++)
 			for (y = 0; y < ROWNO; y++) {
-				osym = levl[x][y].scrsym;
+				osym = lev_scrsym(x,y);
 				nsym = 0;
-				switch (levl[x][y].typ) {
+				switch (lev_typ(x,y)) {
 				case 0:
 				case SCORR:
 					break;
@@ -350,10 +396,10 @@ xchar lev;
 					break;
 				/* Now the ugly stuff */
 				case HWALL:
-				  up = (y > 0) ? levl[x][y-1].typ : 0;
-				  dn = (y < ROWNO-1) ?levl[x][y+1].typ : 0;
-				  lt = (x > 0) ? levl[x-1][y].typ : 0;
-				  rt = (x < COLNO-1) ?levl[x+1][y].typ : 0;
+				  up = (y > 0) ? lev_typ(x,y-1) : 0;
+				  dn = (y < ROWNO-1) ?lev_typ(x,y+1) : 0;
+				  lt = (x > 0) ? lev_typ(x-1,y) : 0;
+				  rt = (x < COLNO-1) ?lev_typ(x+1,y) : 0;
 				  up = up && (up == VWALL || up == DOOR
 					|| up == SDOOR);
 				  dn = dn && (dn == VWALL || dn == DOOR
@@ -377,7 +423,7 @@ xchar lev;
 					break;
 				}
 				if (nsym)
-					levl[x][y].scrsym = nsym;
+					lev_set_scrsym(x,y, nsym);
 			}
 	}
 #endif

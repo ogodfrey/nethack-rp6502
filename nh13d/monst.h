@@ -23,14 +23,15 @@ struct monst {
 	Bitfield(mfroz,1);
 	Bitfield(mconf,1);
 	Bitfield(mflee,1);	/* fleeing */
-	Bitfield(mfleetim,7);	/* timeout for mflee */
+	Bitfield(mfleetim,8);	/* timeout for mflee; 8 bits: sums pass 127 */
 	Bitfield(mcan,1);	/* has been cancelled */
 	Bitfield(mtame,1);	/* implies peaceful */
 	Bitfield(mpeaceful,1);	/* does not attack unprovoked */
 	Bitfield(isshk,1);	/* is shopkeeper */
 	Bitfield(isgd,1);	/* is guard */
 	Bitfield(mcansee,1);	/* cansee 1, temp.blinded 0, blind 0 */
-	Bitfield(mblinded,7);	/* cansee 0, temp.blinded n, blind 0 */
+	Bitfield(mblinded,8);	/* cansee 0, temp.blinded n, blind 0; 8 bits:
+				   sums pass 127 */
 	Bitfield(mtrapped,1);	/* trapped in a pit or bear trap */
 	Bitfield(mnamelth,6);	/* length of name (following mxlth) */
 #ifndef NOWORM

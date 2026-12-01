@@ -485,8 +485,8 @@ register int i, ui = u.di;
 }
 
 isroom(x,y)  register x,y; {		/* what about POOL? */
-	return(isok(x,y) && (levl[x][y].typ == ROOM ||
-				(levl[x][y].typ >= LDOOR && flags.run >= 6)));
+	return(isok(x,y) && (lev_typ(x,y) == ROOM ||
+				(lev_typ(x,y) >= LDOOR && flags.run >= 6)));
 }
 #endif /* QUEST /**/
 

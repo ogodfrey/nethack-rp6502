@@ -92,11 +92,11 @@ register int madepool = 0;
 		my = somey();
 	    } while(nexttodoor(mx,my) || !((mx+my)%2) ||
 		    (mx == u.ux && my == u.uy) ||
-		    (IS_POOL(levl[mx][my].typ)));
+		    (IS_POOL(lev_typ(mx,my))));
 		       
 	    /* Put a pool at mx, my */
 		     
-	    levl[mx][my].typ = POOL;
+	    lev_set_typ(mx,my, POOL);
 	    atl(mx,my,POOL_SYM);
 	    madepool = 1;
 	}
@@ -111,9 +111,9 @@ dofindgem() /* Find a gem in the sparkling waters. */ {
 }
 
 dryup(){
-	if (!rn2(5) && (levl[u.ux][u.uy].typ == FOUNTAIN)) {
+	if (!rn2(5) && (lev_typ(u.ux,u.uy) == FOUNTAIN)) {
 		pline("The fountain dries up!");
-		levl[u.ux][u.uy].typ = ROOM;
+		lev_set_typ(u.ux,u.uy, ROOM);
 		if(Invis) newsym(u.ux, u.uy);
 	}
 }
@@ -248,7 +248,7 @@ register struct obj *obj;
 			if(obj->spe < 5) obj->spe = 5;
 			obj->cursed = 0;
 			obj->rustfree = 1;
-			levl[u.ux][u.uy].typ = ROOM;
+			lev_set_typ(u.ux,u.uy, ROOM);
 			if(Invis) newsym(u.ux, u.uy);
 			return(0);
 		} else pline ("Well, it looks wet now.");

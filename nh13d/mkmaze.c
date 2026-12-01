@@ -20,17 +20,17 @@ makemaz()
 
 	for(x = 2; x < COLNO-1; x++)
 		for(y = 2; y < ROWNO-1; y++)
-			levl[x][y].typ = (x%2 && y%2) ? 0 : HWALL;
+			lev_set_typ(x,y, (x%2 && y%2) ? 0 : HWALL);
 	if(al) {
 	    register struct monst *mtmp;
 
 	    zx = 2*(COLNO/4) - 1;
 	    zy = 2*(ROWNO/4) - 1;
 	    for(x = zx-2; x < zx+4; x++) for(y = zy-2; y <= zy+2; y++) {
-		levl[x][y].typ =
+		lev_set_typ(x,y,
 		    (y == zy-2 || y == zy+2 || x == zx-2 || x == zx+3) ? POOL :
 		    (y == zy-1 || y == zy+1 || x == zx-1 || x == zx+2) ? HWALL:
-		    ROOM;
+		    ROOM);
 	    }
 	    (void) mkobj_at(AMULET_SYM, zx, zy);
 	    flags.made_amulet = 1;
@@ -52,20 +52,20 @@ makemaz()
 
 	for(x = 2; x < COLNO-1; x++)
 		for(y = 2; y < ROWNO-1; y++) {
-			switch(levl[x][y].typ) {
+			switch(lev_typ(x,y)) {
 #ifdef DGK
 			case HWALL:
-				levl[x][y].scrsym = symbol.hwall;
+				lev_set_scrsym(x,y, symbol.hwall);
 				break;
 			case ROOM:
-				levl[x][y].scrsym = symbol.room;
+				lev_set_scrsym(x,y, symbol.room);
 				break;
 #else
 			case HWALL:
-				levl[x][y].scrsym = '-';
+				lev_set_scrsym(x,y, '-');
 				break;
 			case ROOM:
-				levl[x][y].scrsym = '.';
+				lev_set_scrsym(x,y, '.');
 				break;
 #endif /* DGK /**/
 			}
@@ -91,8 +91,8 @@ makemaz()
 	for(x = rn1(6,7); x; x--)
 		mktrap(0,1,(struct mkroom *) 0);
 	mm = mazexy();
-	levl[(xupstair = mm.x)][(yupstair = mm.y)].scrsym = '<';
-	levl[xupstair][yupstair].typ = STAIRS;
+	lev_set_scrsym((xupstair = mm.x),(yupstair = mm.y), '<');
+	lev_set_typ(xupstair,yupstair, STAIRS);
 	xdnstair = ydnstair = 0;
 }
 
@@ -116,7 +116,7 @@ int x,y;
 	while (pos) {
 		x = (int) mazex[pos];
 		y = (int) mazey[pos];
-		levl[x][y].typ = ROOM;
+		lev_set_typ(x,y, ROOM);
 		q = 0;
 		for (a = 0; a < 4; a++)
 			if(okay(x, y, a)) dirs[q++]= a;
@@ -125,7 +125,7 @@ int x,y;
 		else {
 			dir = dirs[rn2(q)];
 			move(&x, &y, dir);
-			levl[x][y].typ = ROOM;
+			lev_set_typ(x,y, ROOM);
 			move(&x, &y, dir);
 			pos++;
 			if (pos > CELLS)
@@ -140,7 +140,7 @@ int x,y;
 walkfrom(x,y) int x,y; {
 register int q,a,dir;
 int dirs[4];
-	levl[x][y].typ = ROOM;
+	lev_set_typ(x,y, ROOM);
 	while(1) {
 		q = 0;
 		for(a = 0; a < 4; a++)
@@ -148,7 +148,7 @@ int dirs[4];
 		if(!q) return;
 		dir = dirs[rn2(q)];
 		move(&x,&y,dir);
-		levl[x][y].typ = ROOM;
+		lev_set_typ(x,y, ROOM);
 		move(&x,&y,dir);
 		walkfrom(x,y);
 	}
@@ -173,7 +173,7 @@ register int dir;
 {
 	move(&x,&y,dir);
 	move(&x,&y,dir);
-	if(x<3 || y<3 || x>COLNO-3 || y>ROWNO-3 || levl[x][y].typ != 0)
+	if(x<3 || y<3 || x>COLNO-3 || y>ROWNO-3 || lev_typ(x,y) != 0)
 		return(0);
 	else
 		return(1);

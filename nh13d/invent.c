@@ -853,13 +853,13 @@ dolook() {
 
     /* added by GAN 10/30/86 */
 #ifdef FOUNTAINS
-    if(IS_FOUNTAIN(levl[u.ux][u.uy].typ))  {
+    if(IS_FOUNTAIN(lev_typ(u.ux,u.uy)))  {
 	fd++;
 	pline("There is a fountain here.");
     }
 #endif
 #ifdef NEWCLASS
-    if(IS_THRONE(levl[u.ux][u.uy].typ))  {
+    if(IS_THRONE(lev_typ(u.ux,u.uy)))  {
 	fd++;
 	pline("There is an opulent throne here.");
     }    

@@ -108,7 +108,7 @@ doredraw()
 docrt()
 {
 	register x,y;
-	register struct rm *room;
+	register rmref room;
 	register struct monst *mtmp;
 
 	if(u.uswallow) {
@@ -119,8 +119,8 @@ docrt()
 
 /* Some ridiculous code to get display of @ and monsters (almost) right */
 	if(!Invisible) {
-		levl[(u.udisx = u.ux)][(u.udisy = u.uy)].scrsym = u.usym;
-		levl[u.udisx][u.udisy].seen = 1;
+		lev_set_scrsym((u.udisx = u.ux),(u.udisy = u.uy), u.usym);
+		lev_set_seen(u.udisx,u.udisy, 1);
 		u.udispl = 1;
 	} else	u.udispl = 0;
 
@@ -138,11 +138,11 @@ docrt()
 		multipleAts = TRUE;
 		for(y = 0; y < ROWNO; y++)
 			for(x = 0; x < COLNO; x++)
-				if((room = &levl[x][y])->new) {
-					room->new = 0;
-					at(x,y,room->scrsym);
-				} else if(room->seen)
-					at(x,y,room->scrsym);
+				if(rm_new(room = rm_at(x,y))) {
+					rm_set_new(room, 0);
+					at(x,y,rm_scrsym(room));
+				} else if(rm_seen(room))
+					at(x,y,rm_scrsym(room));
 		multipleAts = FALSE;
 		if (DECgraphics)
 			DECgraphicsOFF();
@@ -156,14 +156,14 @@ docrt()
 
 			memset(buf, ' ', COLNO);
 			for(x = 0, start = -1, end = -1; x < COLNO; x++)
-				if((room = &levl[x][y])->new) {
-					room->new = 0;
-					buf[x] = room->scrsym;
+				if(rm_new(room = rm_at(x,y))) {
+					rm_set_new(room, 0);
+					buf[x] = rm_scrsym(room);
 					if (start < 0)
 						start = x;
 					end = x;
-				} else if(room->seen) {
-					buf[x] = room->scrsym;
+				} else if(rm_seen(room)) {
+					buf[x] = rm_scrsym(room);
 					if (start < 0)
 						start = x;
 					end = x;
@@ -179,11 +179,11 @@ docrt()
 #else
 	for(y = 0; y < ROWNO; y++)
 		for(x = 0; x < COLNO; x++)
-			if((room = &levl[x][y])->new) {
-				room->new = 0;
-				at(x,y,room->scrsym);
-			} else if(room->seen)
-				at(x,y,room->scrsym);
+			if(rm_new(room = rm_at(x,y))) {
+				rm_set_new(room, 0);
+				at(x,y,rm_scrsym(room));
+			} else if(rm_seen(room))
+				at(x,y,rm_scrsym(room));
 #endif
 	scrlx = COLNO;
 	scrly = ROWNO;
@@ -194,7 +194,7 @@ docrt()
 
 docorner(xmin,ymax) register xmin,ymax; {
 	register x,y;
-	register struct rm *room;
+	register rmref room;
 	register struct monst *mtmp;
 
 	if(u.uswallow) {	/* Can be done more efficiently */
@@ -218,12 +218,12 @@ docorner(xmin,ymax) register xmin,ymax; {
 		cl_end();
 		if(y < ROWNO) {
 		    for(x = xmin; x < COLNO; x++) {
-			if((room = &levl[x][y])->new) {
-				room->new = 0;
-				at(x,y,room->scrsym);
+			if(rm_new(room = rm_at(x,y))) {
+				rm_set_new(room, 0);
+				at(x,y,rm_scrsym(room));
 			} else
-				if(room->seen)
-					at(x,y,room->scrsym);
+				if(rm_seen(room))
+					at(x,y,rm_scrsym(room));
 		    }
 		}
 	}
@@ -281,7 +281,7 @@ register struct monst *mtmp;
 	for(mtmp = fmon; mtmp; mtmp = mtmp->nmon){
 		if(mtmp->data->mlet == ';')
 			mtmp->minvis = (u.ustuck != mtmp &&
-					levl[mtmp->mx][mtmp->my].typ == POOL);
+					lev_typ(mtmp->mx,mtmp->my) == POOL);
 		pmon(mtmp);
 #ifndef NOWORM
 		if(mtmp->wormno) wormsee(mtmp->wormno);
@@ -333,15 +333,15 @@ unpmon(mon) register struct monst *mon; {
 nscr()
 {
 	register x,y;
-	register struct rm *room;
+	register rmref room;
 
 	if(u.uswallow || u.ux == FAR || flags.nscrinh) return;
 	pru();
 	for(y = scrly; y <= scrhy; y++)
 		for(x = scrlx; x <= scrhx; x++)
-			if((room = &levl[x][y])->new) {
-				room->new = 0;
-				at(x,y,room->scrsym);
+			if(rm_new(room = rm_at(x,y))) {
+				rm_set_new(room, 0);
+				at(x,y,rm_scrsym(room));
 			}
 	scrhx = scrhy = 0;
 	scrlx = COLNO;

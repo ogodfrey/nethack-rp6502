@@ -971,7 +971,7 @@ register struct monst *shkp;
 	for(i=0; i<cnt; i++){
 		nx = poss[i].x;
 		ny = poss[i].y;
-		if(levl[nx][ny].typ == ROOM
+		if(lev_typ(nx,ny) == ROOM
 		|| shkroom != ESHK(shkp)->shoproom
 		|| ESHK(shkp)->following) {
 #ifdef STUPID

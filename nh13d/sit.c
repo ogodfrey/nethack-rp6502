@@ -19,7 +19,7 @@ dosit() {
 	if(Levitation)  {
 
 		pline("You are floating in the air, you can't sit!");
-	} else	if(IS_THRONE(levl[u.ux][u.uy].typ)) {
+	} else	if(IS_THRONE(lev_typ(u.ux,u.uy))) {
 
 		pline("As you sit in the opulant throne");
 		if (rnd(6) > 4)  {
@@ -132,11 +132,11 @@ dosit() {
 			}
 		} else	pline("you feel somehow out of place...");
 
-		if (!rn2(3) && IS_THRONE(levl[u.ux][u.uy].typ))	{
+		if (!rn2(3) && IS_THRONE(lev_typ(u.ux,u.uy)))	{
 
 			pline("The throne vanishes in a puff of logic.");
 /*			levl[u.ux][u.uy].scrsym = '.'; */
-			levl[u.ux][u.uy].typ = ROOM;
+			lev_set_typ(u.ux,u.uy, ROOM);
 		}
 
 	} else	pline("Having fun sitting on the floor???");

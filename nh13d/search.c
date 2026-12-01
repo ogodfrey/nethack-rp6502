@@ -16,23 +16,23 @@ findit()	/* returns number of things found */
 	xchar lx,hx,ly,hy;
 
 	if(u.uswallow) return(0);
-	for(lx = u.ux; (num = levl[lx-1][u.uy].typ) && num != CORR; lx--) ;
-	for(hx = u.ux; (num = levl[hx+1][u.uy].typ) && num != CORR; hx++) ;
-	for(ly = u.uy; (num = levl[u.ux][ly-1].typ) && num != CORR; ly--) ;
-	for(hy = u.uy; (num = levl[u.ux][hy+1].typ) && num != CORR; hy++) ;
+	for(lx = u.ux; (num = lev_typ(lx-1,u.uy)) && num != CORR; lx--) ;
+	for(hx = u.ux; (num = lev_typ(hx+1,u.uy)) && num != CORR; hx++) ;
+	for(ly = u.uy; (num = lev_typ(u.ux,ly-1)) && num != CORR; ly--) ;
+	for(hy = u.uy; (num = lev_typ(u.ux,hy+1)) && num != CORR; hy++) ;
 	num = 0;
 	for(zy = ly; zy <= hy; zy++)
 		for(zx = lx; zx <= hx; zx++) {
-			if(levl[zx][zy].typ == SDOOR) {
-				levl[zx][zy].typ = DOOR;
+			if(lev_typ(zx,zy) == SDOOR) {
+				lev_set_typ(zx,zy, DOOR);
 #ifdef DGK
 				atl(zx, zy, symbol.door);
 #else
 				atl(zx, zy, '+');
 #endif
 				num++;
-			} else if(levl[zx][zy].typ == SCORR) {
-				levl[zx][zy].typ = CORR;
+			} else if(lev_typ(zx,zy) == SCORR) {
+				lev_set_typ(zx,zy, CORR);
 #ifdef DGK
 				atl(zx, zy, symbol.corr);
 #else
@@ -69,16 +69,16 @@ dosearch()
 	else
 	for(x = u.ux-1; x < u.ux+2; x++)
 	for(y = u.uy-1; y < u.uy+2; y++) if(x != u.ux || y != u.uy) {
-		if(levl[x][y].typ == SDOOR) {
+		if(lev_typ(x,y) == SDOOR) {
 			if(rn2(7)) continue;
-			levl[x][y].typ = DOOR;
-			levl[x][y].seen = 0;	/* force prl */
+			lev_set_typ(x,y, DOOR);
+			lev_set_seen(x,y, 0);	/* force prl */
 			prl(x,y);
 			nomul(0);
-		} else if(levl[x][y].typ == SCORR) {
+		} else if(lev_typ(x,y) == SCORR) {
 			if(rn2(7)) continue;
-			levl[x][y].typ = CORR;
-			levl[x][y].seen = 0;	/* force prl */
+			lev_set_typ(x,y, CORR);
+			lev_set_seen(x,y, 0);	/* force prl */
 			prl(x,y);
 			nomul(0);
 		} else {

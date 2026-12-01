@@ -20,7 +20,9 @@ extern struct mkroom rooms[MAXNROFROOMS+1];	/* defined in decl.c */
 int smeq[MAXNROFROOMS+1];
 extern coord doors[DOORMAX];			/* defined in decl.c */
 int doorindex;
+#ifndef LEVL_XRAM
 struct rm zerorm;
+#endif
 int comp();
 schar nxcor;
 boolean goldseen;
@@ -48,8 +50,12 @@ makelevel()
 	doorindex = 0;
 	rooms[0].hx = -1;	/* in case we are in a maze */
 
+#ifdef LEVL_XRAM
+	lev_clear();
+#else
 	for(x=0; x<COLNO; x++) for(y=0; y<ROWNO; y++)
 		levl[x][y] = zerorm;
+#endif
 
 	oinit();	/* assign level dependent obj probabilities */
 
@@ -67,8 +73,8 @@ makelevel()
 	croom = &rooms[rn2(nroom)];
 	xdnstair = somex();
 	ydnstair = somey();
-	levl[xdnstair][ydnstair].scrsym ='>';
-	levl[xdnstair][ydnstair].typ = STAIRS;
+	lev_set_scrsym(xdnstair,ydnstair, '>');
+	lev_set_typ(xdnstair,ydnstair, STAIRS);
 	if(nroom > 1) {
 		troom = croom;
 		croom = &rooms[rn2(nroom-1)];
@@ -76,8 +82,8 @@ makelevel()
 	}
 	xupstair = somex();	/* %% < and > might be in the same place */
 	yupstair = somey();
-	levl[xupstair][yupstair].scrsym ='<';
-	levl[xupstair][yupstair].typ = STAIRS;
+	lev_set_scrsym(xupstair,yupstair, '<');
+	lev_set_typ(xupstair,yupstair, STAIRS);
 
 	/* for each room: put things inside */
 	for(croom = rooms; croom->hx > 0; croom++) {
@@ -306,7 +312,7 @@ finddpos(xl,yl,xh,yh) {
 			goto gotit;
 
 	for(x = xl; x <= xh; x++) for(y = yl; y <= yh; y++)
-		if(levl[x][y].typ == DOOR || levl[x][y].typ == SDOOR)
+		if(lev_typ(x,y) == DOOR || lev_typ(x,y) == SDOOR)
 			goto gotit;
 	/* cannot find something reasonable -- strange */
 	x = xl;
@@ -321,11 +327,11 @@ gotit:
 okdoor(x,y)
 register x,y;
 {
-	if(levl[x-1][y].typ == DOOR || levl[x+1][y].typ == DOOR ||
-	   levl[x][y+1].typ == DOOR || levl[x][y-1].typ == DOOR ||
-	   levl[x-1][y].typ == SDOOR || levl[x+1][y].typ == SDOOR ||
-	   levl[x][y-1].typ == SDOOR || levl[x][y+1].typ == SDOOR ||
-	   (levl[x][y].typ != HWALL && levl[x][y].typ != VWALL) ||
+	if(lev_typ(x-1,y) == DOOR || lev_typ(x+1,y) == DOOR ||
+	   lev_typ(x,y+1) == DOOR || lev_typ(x,y-1) == DOOR ||
+	   lev_typ(x-1,y) == SDOOR || lev_typ(x+1,y) == SDOOR ||
+	   lev_typ(x,y-1) == SDOOR || lev_typ(x,y+1) == SDOOR ||
+	   (lev_typ(x,y) != HWALL && lev_typ(x,y) != VWALL) ||
 	   doorindex >= DOORMAX)
 		return(0);
 	return(1);
@@ -352,14 +358,14 @@ register type;
 	register struct mkroom *broom;
 	register tmp;
 
-	if(!IS_WALL(levl[x][y].typ))	/* avoid SDOORs with '+' as scrsym */
+	if(!IS_WALL(lev_typ(x,y)))	/* avoid SDOORs with '+' as scrsym */
 		type = DOOR;
-	levl[x][y].typ = type;
+	lev_set_typ(x,y, type);
 	if(type == DOOR)
 #ifdef DGK
-		levl[x][y].scrsym = symbol.door;
+		lev_set_scrsym(x,y, symbol.door);
 #else
-		levl[x][y].scrsym = '+';
+		lev_set_scrsym(x,y, '+');
 #endif /* DGK /**/
 	aroom->doorct++;
 	broom = aroom+1;
@@ -391,7 +397,7 @@ chk:
 	/* check area around room (and make room smaller if necessary) */
 	for(x = lowx - xlim; x <= hix + xlim; x++) {
 		for(y = lowy - ylim; y <= hiy + ylim; y++) {
-			if(levl[x][y].typ) {
+			if(lev_typ(x,y)) {
 #ifdef WIZARD
 			    if(wizard && !secret)
 				pline("Strange area [%d,%d] in maker().",x,y);
@@ -417,7 +423,7 @@ chk:
 	if((rnd(dlevel) < 10 && rn2(77)) || (ddx == 1 && ddy == 1)) {
 		for(x = lowx-1; x <= hix+1; x++)
 			for(y = lowy-1; y <= hiy+1; y++)
-				levl[x][y].lit = 1;
+				lev_set_lit(x,y, 1);
 		croom->rlit = 1;
 	} else
 		croom->rlit = 0;
@@ -430,38 +436,38 @@ chk:
 #ifdef DGK
 	for(x = lowx-1; x <= hix+1; x++)
 	    for(y = lowy-1; y <= hiy+1; y += (hiy-lowy+2)) {
-		levl[x][y].scrsym = symbol.hwall;
-		levl[x][y].typ = HWALL;
+		lev_set_scrsym(x,y, symbol.hwall);
+		lev_set_typ(x,y, HWALL);
 	}
 	for(x = lowx-1; x <= hix+1; x += (hix-lowx+2))
 	    for(y = lowy; y <= hiy; y++) {
-		levl[x][y].scrsym = symbol.vwall;
-		levl[x][y].typ = VWALL;
+		lev_set_scrsym(x,y, symbol.vwall);
+		lev_set_typ(x,y, VWALL);
 	}
 	for(x = lowx; x <= hix; x++)
 	    for(y = lowy; y <= hiy; y++) {
-		levl[x][y].scrsym = symbol.room;
-		levl[x][y].typ = ROOM;
+		lev_set_scrsym(x,y, symbol.room);
+		lev_set_typ(x,y, ROOM);
 	}
-	levl[lowx-1][lowy-1].scrsym = symbol.tlcorn;
-	levl[hix+1][lowy-1].scrsym = symbol.trcorn;
-	levl[lowx-1][hiy+1].scrsym = symbol.blcorn;
-	levl[hix+1][hiy+1].scrsym = symbol.brcorn;
+	lev_set_scrsym(lowx-1,lowy-1, symbol.tlcorn);
+	lev_set_scrsym(hix+1,lowy-1, symbol.trcorn);
+	lev_set_scrsym(lowx-1,hiy+1, symbol.blcorn);
+	lev_set_scrsym(hix+1,hiy+1, symbol.brcorn);
 #else
 	for(x = lowx-1; x <= hix+1; x++)
 	    for(y = lowy-1; y <= hiy+1; y += (hiy-lowy+2)) {
-		levl[x][y].scrsym = '-';
-		levl[x][y].typ = HWALL;
+		lev_set_scrsym(x,y, '-');
+		lev_set_typ(x,y, HWALL);
 	}
 	for(x = lowx-1; x <= hix+1; x += (hix-lowx+2))
 	    for(y = lowy; y <= hiy; y++) {
-		levl[x][y].scrsym = '|';
-		levl[x][y].typ = VWALL;
+		lev_set_scrsym(x,y, '|');
+		lev_set_typ(x,y, VWALL);
 	}
 	for(x = lowx; x <= hix; x++)
 	    for(y = lowy; y <= hiy; y++) {
-		levl[x][y].scrsym = '.';
-		levl[x][y].typ = ROOM;
+		lev_set_scrsym(x,y, '.');
+		lev_set_typ(x,y, ROOM);
 	}
 #endif /* DGK /**/
 
@@ -499,7 +505,7 @@ register a,b;
 {
 	coord cc,tt;
 	register tx, ty, xx, yy;
-	register struct rm *crm;
+	register rmref crm;
 	register struct mkroom *croom, *troom;
 	register dx, dy, dix, diy, cct;
 
@@ -543,7 +549,7 @@ register a,b;
 	yy = cc.y;
 	tx = tt.x - dx;
 	ty = tt.y - dy;
-	if(nxcor && levl[xx+dx][yy+dy].typ)
+	if(nxcor && lev_typ(xx+dx,yy+dy))
 		return;
 	dodoor(xx,yy,croom);
 
@@ -559,23 +565,23 @@ register a,b;
 	    if(xx == COLNO-1 || xx == 0 || yy == 0 || yy == ROWNO-1)
 		return;		/* impossible */
 
-	    crm = &levl[xx][yy];
-	    if(!(crm->typ)) {
+	    crm = rm_at(xx,yy);
+	    if(!(rm_typ(crm))) {
 		if(rn2(100)) {
-			crm->typ = CORR;
+			rm_set_typ(crm, CORR);
 #ifdef DGK
-			crm->scrsym = symbol.corr;
+			rm_set_scrsym(crm, symbol.corr);
 #else
-			crm->scrsym = CORR_SYM;
+			rm_set_scrsym(crm, CORR_SYM);
 #endif
 			if(nxcor && !rn2(50))
 				(void) mkobj_at(ROCK_SYM, xx, yy);
 		} else {
-			crm->typ = SCORR;
-			crm->scrsym = ' ';
+			rm_set_typ(crm, SCORR);
+			rm_set_scrsym(crm, ' ');
 		}
 	    } else
-	    if(crm->typ != CORR && crm->typ != SCORR) {
+	    if(rm_typ(crm) != CORR && rm_typ(crm) != SCORR) {
 		/* strange ... */
 		return;
 	    }
@@ -588,8 +594,8 @@ register a,b;
 	    if(dy && dix > diy) {
 		register ddx = (xx > tx) ? -1 : 1;
 
-		crm = &levl[xx+ddx][yy];
-		if(!crm->typ || crm->typ == CORR || crm->typ == SCORR) {
+		crm = rm_at(xx+ddx,yy);
+		if(!rm_typ(crm) || rm_typ(crm) == CORR || rm_typ(crm) == SCORR) {
 		    dx = ddx;
 		    dy = 0;
 		    continue;
@@ -597,8 +603,8 @@ register a,b;
 	    } else if(dx && diy > dix) {
 		register ddy = (yy > ty) ? -1 : 1;
 
-		crm = &levl[xx][yy+ddy];
-		if(!crm->typ || crm->typ == CORR || crm->typ == SCORR) {
+		crm = rm_at(xx,yy+ddy);
+		if(!rm_typ(crm) || rm_typ(crm) == CORR || rm_typ(crm) == SCORR) {
 		    dy = ddy;
 		    dx = 0;
 		    continue;
@@ -606,24 +612,24 @@ register a,b;
 	    }
 
 	    /* continue straight on? */
-	    crm = &levl[xx+dx][yy+dy];
-	    if(!crm->typ || crm->typ == CORR || crm->typ == SCORR)
+	    crm = rm_at(xx+dx,yy+dy);
+	    if(!rm_typ(crm) || rm_typ(crm) == CORR || rm_typ(crm) == SCORR)
 		continue;
 
 	    /* no, what must we do now?? */
 	    if(dx) {
 		dx = 0;
 		dy = (ty < yy) ? -1 : 1;
-		crm = &levl[xx+dx][yy+dy];
-		if(!crm->typ || crm->typ == CORR || crm->typ == SCORR)
+		crm = rm_at(xx+dx,yy+dy);
+		if(!rm_typ(crm) || rm_typ(crm) == CORR || rm_typ(crm) == SCORR)
 		    continue;
 		dy = -dy;
 		continue;
 	    } else {
 		dy = 0;
 		dx = (tx < xx) ? -1 : 1;
-		crm = &levl[xx+dx][yy+dy];
-		if(!crm->typ || crm->typ == CORR || crm->typ == SCORR)
+		crm = rm_at(xx+dx,yy+dy);
+		if(!rm_typ(crm) || rm_typ(crm) == CORR || rm_typ(crm) == SCORR)
 		    continue;
 		dx = -dx;
 		continue;
@@ -690,7 +696,7 @@ makeniche(trap_type)
 int trap_type;
 {
 	register struct mkroom *aroom;
-	register struct rm *rm;
+	register rmref rm;
 	register int vct = 8;
 	coord dd;
 	register dy,xx,yy;
@@ -710,11 +716,11 @@ int trap_type;
 	    }
 	    xx = dd.x;
 	    yy = dd.y;
-	    if((rm = &levl[xx][yy+dy])->typ) continue;
+	    if(rm_typ(rm = rm_at(xx,yy+dy))) continue;
 	    if(trap_type || !rn2(4)) {
 
-		rm->typ = SCORR;
-		rm->scrsym = ' ';
+		rm_set_typ(rm, SCORR);
+		rm_set_scrsym(rm, ' ');
 		if(trap_type) {
 		    ttmp = maketrap(xx, yy+dy, trap_type);
 		    ttmp->once = 1;
@@ -723,11 +729,11 @@ int trap_type;
 		}
 		dosdoor(xx, yy, aroom, SDOOR);
 	    } else {
-		rm->typ = CORR;
+		rm_set_typ(rm, CORR);
 #ifdef DGK
-		rm->scrsym = symbol.corr;
+		rm_set_scrsym(rm, symbol.corr);
 #else
-		rm->scrsym = CORR_SYM;
+		rm_set_scrsym(rm, CORR_SYM);
 #endif
 		if(rn2(7))
 		    dosdoor(xx, yy, aroom, rn2(5) ? SDOOR : DOOR);
@@ -819,7 +825,7 @@ register
 				mx = somex();
 				my = somey();
 			}
-		} while(m_at(mx,my) || levl[mx][my].typ == STAIRS);
+		} while(m_at(mx,my) || lev_typ(mx,my) == STAIRS);
 		if(mtmp = makemon(PM_MIMIC,mx,my)) {
 		    mtmp->mimic = 1;
 		    mtmp->mappearance =
@@ -851,7 +857,7 @@ register
 			mx = somex();
 			my = somey();
 		}
-	} while(t_at(mx, my) || levl[mx][my].typ == STAIRS);
+	} while(t_at(mx, my) || lev_typ(mx,my) == STAIRS);
 	ttmp = maketrap(mx, my, kind);
 	if(mazeflag && !rn2(10) && ttmp->ttyp < PIERC)
 		ttmp->tseen = 1;
@@ -878,16 +884,16 @@ register mazeflag;
 		      mx = somex();
 		      my = somey();
 	      }
-      } while(t_at(mx, my) || levl[mx][my].typ == STAIRS
+      } while(t_at(mx, my) || lev_typ(mx,my) == STAIRS
 #ifdef NEWCLASS
-	      || IS_THRONE(levl[mx][my].typ)
+	      || IS_THRONE(lev_typ(mx,my))
 #endif
 	     );
 
        /* Put a fountain at mx, my */
 
-       levl[mx][my].typ = FOUNTAIN;
-       levl[mx][my].scrsym = FOUNTAIN_SYM;
+       lev_set_typ(mx,my, FOUNTAIN);
+       lev_set_scrsym(mx,my, FOUNTAIN_SYM);
 
 }
 #endif /* FOUNTAINS /**/

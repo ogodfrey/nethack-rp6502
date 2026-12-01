@@ -148,7 +148,7 @@ register struct monst *mtmp;
    almost useless. */
 static use_stethoscope(obj) register struct obj *obj; {
 register struct monst *mtmp;
-register struct rm *lev;
+register rmref lev;
 register int rx, ry;
 	if(!freehand()) {
 		pline("You have no free hand!");
@@ -180,10 +180,10 @@ register int rx, ry;
 		pline("You hear the sounds at the end of the universe.");
 		return(0);
 	}
-	lev = &levl[rx][ry];
-	if(lev->typ == SDOOR) {
+	lev = rm_at(rx,ry);
+	if(rm_typ(lev) == SDOOR) {
 		pline("You hear a hollow sound!  This must be a secret door!");
-		lev->typ = DOOR;
+		rm_set_typ(lev, DOOR);
 #ifdef DGK
 		atl(rx, ry, symbol.door);
 #else
@@ -191,9 +191,9 @@ register int rx, ry;
 #endif
 		return(0);
 	}
-	if(lev->typ == SCORR) {
+	if(rm_typ(lev) == SCORR) {
 		pline("You hear a hollow sound!  This must be a secret passage!");
-		lev->typ = CORR;
+		rm_set_typ(lev, CORR);
 		atl(rx, ry, CORR_SYM);
 		return(0);
 	}
@@ -290,7 +290,7 @@ bchit(ddx,ddy,range,sym) register int ddx,ddy,range; char sym; {
 		bchy += ddy;
 		if(mtmp = m_at(bchx,bchy))
 			break;
-		if(!ZAP_POS(levl[bchx][bchy].typ)) {
+		if(!ZAP_POS(lev_typ(bchx,bchy))) {
 			bchx -= ddx;
 			bchy -= ddy;
 			break;
@@ -375,7 +375,7 @@ static boolean dig_down;
 
 static
 dig() {
-	register struct rm *lev;
+	register rmref lev;
 	register dpx = dig_pos.x, dpy = dig_pos.y;
 
 	/* perhaps a nymph stole his pick-axe while he was busy digging */
@@ -413,16 +413,16 @@ dig() {
 		register char *digtxt;
 		register struct obj *obj;
 
-		lev = &levl[dpx][dpy];
+		lev = rm_at(dpx,dpy);
 		if(obj = sobj_at(ENORMOUS_ROCK, dpx, dpy)) {
 			fracture_rock(obj);
 			digtxt = "The rock falls apart.";
-		} else if(!lev->typ || lev->typ == SCORR) {
-			lev->typ = CORR;
+		} else if(!rm_typ(lev) || rm_typ(lev) == SCORR) {
+			rm_set_typ(lev, CORR);
 			digtxt = "You succeeded in cutting away some rock.";
-		} else if(lev->typ == HWALL || lev->typ == VWALL
-					    || lev->typ == SDOOR) {
-			lev->typ = xdnstair ? DOOR : ROOM;
+		} else if(rm_typ(lev) == HWALL || rm_typ(lev) == VWALL
+					    || rm_typ(lev) == SDOOR) {
+			rm_set_typ(lev, xdnstair ? DOOR : ROOM);
 			digtxt = "You just made an opening in the wall.";
 		} else
 		  digtxt = "Now what exactly was it that you were digging in?";
@@ -431,7 +431,7 @@ dig() {
 		pline(digtxt);		/* after mnewsym & prl */
 		return(0);
 	} else {
-		if(IS_WALL(levl[dpx][dpy].typ)) {
+		if(IS_WALL(lev_typ(dpx,dpy))) {
 			register int rno = inroom(dpx,dpy);
 
 			if(rno >= 0 && rooms[rno].rtype >= 8) {
@@ -483,7 +483,7 @@ struct obj *obj;
 	extern char sdir[];
 	register char *dsp = dirsyms, *sdp = sdir;
 	register struct monst *mtmp;
-	register struct rm *lev;
+	register rmref lev;
 	register int rx, ry, res = 0;
 
 #ifndef FREEHAND
@@ -525,7 +525,7 @@ struct obj *obj;
 		rx = u.ux + u.dx;
 		ry = u.uy + u.dy;
 		if(u.dz > 0 || (u.dz == 0 && isok(rx, ry) &&
-		    (IS_ROCK(levl[rx][ry].typ)
+		    (IS_ROCK(lev_typ(rx,ry))
 		    || sobj_at(ENORMOUS_ROCK, rx, ry))))
 			*dsp++ = *sdp;
 		sdp++;
@@ -558,11 +558,11 @@ struct obj *obj;
 			pline("Clash!");
 			return(1);
 		}
-		lev = &levl[rx][ry];
-		if(lev->typ == DOOR)
+		lev = rm_at(rx,ry);
+		if(rm_typ(lev) == DOOR)
 			pline("Your %s against the door.",
 				aobjnam(obj, "clang"));
-		else if(!IS_ROCK(lev->typ)
+		else if(!IS_ROCK(rm_typ(lev))
 		     && !sobj_at(ENORMOUS_ROCK, rx, ry)) {
 			/* ACCESSIBLE or POOL */
 			pline("You swing your %s through thin air.",

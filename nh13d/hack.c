@@ -19,7 +19,7 @@ extern boolean hmon();
  */
 unsee() {
 	register x,y;
-	register struct rm *lev;
+	register rmref lev;
 
 /*
 	if(u.udispl){
@@ -35,14 +35,14 @@ unsee() {
 	for(x = u.ux-1; x < u.ux+2; x++)
 	  for(y = u.uy-1; y < u.uy+2; y++) {
 		if(!isok(x, y)) continue;
-		lev = &levl[x][y];
+		lev = rm_at(x,y);
 #ifdef DGK
-		if(!lev->lit && lev->scrsym == symbol.room) {
+		if(!rm_lit(lev) && rm_scrsym(lev) == symbol.room) {
 #else
-		if(!lev->lit && lev->scrsym == '.') {
+		if(!rm_lit(lev) && rm_scrsym(lev) == '.') {
 #endif
-			lev->scrsym =' ';
-			lev->new = 1;
+			rm_set_scrsym(lev, ' ');
+			rm_set_new(lev, 1);
 			on_scr(x,y);
 		}
 	}
@@ -63,11 +63,11 @@ unsee() {
 seeoff(mode)	/* 1 to redo @, 0 to leave them */
 {	/* 1 means misc movement, 0 means blindness */
 	register x,y;
-	register struct rm *lev;
+	register rmref lev;
 
 	if(u.udispl && mode){
 		u.udispl = 0;
-		levl[u.udisx][u.udisy].scrsym = news0(u.udisx,u.udisy);
+		lev_set_scrsym(u.udisx,u.udisy, news0(u.udisx,u.udisy));
 	}
 #ifndef QUEST
 	if(seehx) {
@@ -78,13 +78,13 @@ seeoff(mode)	/* 1 to redo @, 0 to leave them */
 		for(x = u.ux-1; x < u.ux+2; x++)
 			for(y = u.uy-1; y < u.uy+2; y++) {
 				if(!isok(x, y)) continue;
-				lev = &levl[x][y];
+				lev = rm_at(x,y);
 #ifdef DGK
-				if(!lev->lit && lev->scrsym == symbol.room)
+				if(!rm_lit(lev) && rm_scrsym(lev) == symbol.room)
 #else
-				if(!lev->lit && lev->scrsym == '.')
+				if(!rm_lit(lev) && rm_scrsym(lev) == '.')
 #endif
-					lev->seen = 0;
+					rm_set_seen(lev, 0);
 			}
 	}
 }
@@ -99,8 +99,8 @@ moverock() {
 		rx = u.ux+2*u.dx;
 		ry = u.uy+2*u.dy;
 		nomul(0);
-		if(isok(rx,ry) && !IS_ROCK(levl[rx][ry].typ) &&
-		    (levl[rx][ry].typ != DOOR || !(u.dx && u.dy)) &&
+		if(isok(rx,ry) && !IS_ROCK(lev_typ(rx,ry)) &&
+		    (lev_typ(rx,ry) != DOOR || !(u.dx && u.dy)) &&
 		    !sobj_at(ENORMOUS_ROCK, rx, ry)) {
 			if(m_at(rx,ry)) {
 			    pline("You hear a monster behind the rock.");
@@ -120,8 +120,8 @@ moverock() {
 				delobj(otmp);
 				continue;
 			    }
-			if(levl[rx][ry].typ == POOL) {
-				levl[rx][ry].typ = ROOM;
+			if(lev_typ(rx,ry) == POOL) {
+				lev_set_typ(rx,ry, ROOM);
 				mnewsym(rx,ry);
 				prl(rx,ry);
 				pline("You push the rock into the water.");
@@ -157,8 +157,8 @@ moverock() {
 		    }
 #endif
 		    if((!invent || inv_weight()+90 <= 0) &&
-			(!u.dx || !u.dy || (IS_ROCK(levl[u.ux][u.uy+u.dy].typ)
-					&& IS_ROCK(levl[u.ux+u.dx][u.uy].typ)))){
+			(!u.dx || !u.dy || (IS_ROCK(lev_typ(u.ux,u.uy+u.dy))
+					&& IS_ROCK(lev_typ(u.ux+u.dx,u.uy))))){
 			pline("However, you can squeeze yourself into a small opening.");
 			break;
 		    } else
@@ -171,7 +171,7 @@ moverock() {
 domove()
 {
 	register struct monst *mtmp;
-	register struct rm *tmpr,*ust;
+	register rmref tmpr,ust;
 	struct trap *trap;
 	register struct obj *otmp;
 
@@ -191,7 +191,7 @@ domove()
 			do {
 				confdir();
 			} while(!isok(u.ux+u.dx, u.uy+u.dy) ||
-			    IS_ROCK(levl[u.ux+u.dx][u.uy+u.dy].typ));
+			    IS_ROCK(lev_typ(u.ux+u.dx,u.uy+u.dy)));
 		}
 		if(!isok(u.ux+u.dx, u.uy+u.dy)){
 			nomul(0);
@@ -199,7 +199,7 @@ domove()
 		}
 	}
 
-	ust = &levl[u.ux][u.uy];
+	ust = rm_at(u.ux,u.uy);
 	u.ux0 = u.ux;
 	u.uy0 = u.uy;
 	if(!u.uswallow && (trap = t_at(u.ux+u.dx, u.uy+u.dy)) && trap->tseen)
@@ -248,16 +248,16 @@ domove()
 		}
 		return;
 	}
-	tmpr = &levl[u.ux+u.dx][u.uy+u.dy];
-	if(IS_ROCK(tmpr->typ) ||
-	   (u.dx && u.dy && (tmpr->typ == DOOR || ust->typ == DOOR))){
+	tmpr = rm_at(u.ux+u.dx,u.uy+u.dy);
+	if(IS_ROCK(rm_typ(tmpr)) ||
+	   (u.dx && u.dy && (rm_typ(tmpr) == DOOR || rm_typ(ust) == DOOR))){
 		flags.move = 0;
 		nomul(0);
 		return;
 	}
 	if(moverock() < 0) return;
-	if(u.dx && u.dy && IS_ROCK(levl[u.ux][u.uy+u.dy].typ) &&
-		IS_ROCK(levl[u.ux+u.dx][u.uy].typ) &&
+	if(u.dx && u.dy && IS_ROCK(lev_typ(u.ux,u.uy+u.dy)) &&
+		IS_ROCK(lev_typ(u.ux+u.dx,u.uy)) &&
 		invent && inv_weight()+40 > 0) {
 		pline("You are carrying too much to get through.");
 		nomul(0);
@@ -294,20 +294,20 @@ domove()
 	u.ux += u.dx;
 	u.uy += u.dy;
 	if(flags.run) {
-		if(tmpr->typ == DOOR ||
+		if(rm_typ(tmpr) == DOOR ||
 		(xupstair == u.ux && yupstair == u.uy) ||
 		(xdnstair == u.ux && ydnstair == u.uy)
 #ifdef FOUNTAINS
-		|| IS_FOUNTAIN(levl[u.ux][u.uy].typ)
+		|| IS_FOUNTAIN(lev_typ(u.ux,u.uy))
 #endif
 #ifdef NEWCLASS
-		|| IS_THRONE(levl[u.ux][u.uy].typ)
+		|| IS_THRONE(lev_typ(u.ux,u.uy))
 #endif
 		)
 			nomul(0);
 	}
 
-	if(tmpr->typ == POOL && !Levitation)
+	if(rm_typ(tmpr) == POOL && !Levitation)
 		drown();	/* not necessarily fatal */
 
 /*
@@ -320,21 +320,21 @@ domove()
 #ifdef QUEST
 		setsee();
 #else
-		if(ust->lit) {
-			if(tmpr->lit) {
-				if(tmpr->typ == DOOR)
+		if(rm_lit(ust)) {
+			if(rm_lit(tmpr)) {
+				if(rm_typ(tmpr) == DOOR)
 					prl1(u.ux+u.dx,u.uy+u.dy);
-				else if(ust->typ == DOOR)
+				else if(rm_typ(ust) == DOOR)
 					nose1(u.ux0-u.dx,u.uy0-u.dy);
 			} else {
 				unsee();
 				prl1(u.ux+u.dx,u.uy+u.dy);
 			}
 		} else {
-			if(tmpr->lit) setsee();
+			if(rm_lit(tmpr)) setsee();
 			else {
 				prl1(u.ux+u.dx,u.uy+u.dy);
-				if(tmpr->typ == DOOR) {
+				if(rm_typ(tmpr) == DOOR) {
 					if(u.dy) {
 						prl(u.ux-1,u.uy);
 						prl(u.ux+1,u.uy);
@@ -649,13 +649,13 @@ register struct monst *mtmp;
 	x0 = y0 = 0;
 #endif
 	if(Blind || flags.run == 0) return;
-	if(flags.run == 1 && levl[u.ux][u.uy].typ == ROOM) return;
+	if(flags.run == 1 && lev_typ(u.ux,u.uy) == ROOM) return;
 #ifdef QUEST
 	if(u.ux0 == u.ux+u.dx && u.uy0 == u.uy+u.dy) goto stop;
 #endif
 	for(x = u.ux-1; x <= u.ux+1; x++) for(y = u.uy-1; y <= u.uy+1; y++){
 		if(x == u.ux && y == u.uy) continue;
-		if(!levl[x][y].typ) continue;
+		if(!lev_typ(x,y)) continue;
 		if((mtmp = m_at(x,y)) && !mtmp->mimic &&
 		    (!mtmp->minvis || See_invisible)){
 			if(!mtmp->mtame || (x == u.ux+u.dx && y == u.uy+u.dy))
@@ -664,7 +664,7 @@ register struct monst *mtmp;
 		if(x == u.ux-u.dx && y == u.uy-u.dy) continue;
 #ifdef DGK
 		{
-		register uchar sym = levl[x][y].scrsym;
+		register uchar sym = lev_scrsym(x,y);
 
 		if (sym == symbol.vwall || sym == symbol.hwall
 			|| sym == symbol.room || sym == ' ' || IS_CORNER(sym))
@@ -702,7 +702,7 @@ register struct monst *mtmp;
 			return;
 		}
 #else
-		switch(levl[x][y].scrsym){
+		switch(lev_scrsym(x,y)){
 		case '|':
 		case '-':
 		case '.':
@@ -799,7 +799,7 @@ register int dx,dy,adx,ady,sdx,sdy,dmax,d;
 	d = dist(x,y);
 	if(d < 3) return(1);
 	if(d > u.uhorizon*u.uhorizon) return(0);
-	if(!levl[x][y].lit)
+	if(!lev_lit(x,y))
 		return(0);
 	dx = x - u.ux;	adx = abs(dx);	sdx = sgn(dx);
 	dy = y - u.uy;  ady = abs(dy);	sdy = sgn(dy);
@@ -827,7 +827,7 @@ register int dx,dy,adx,ady,sdx,sdy,dmax,d;
 }
 
 rroom(x,y) register int x,y; {
-	return(IS_ROOM(levl[u.ux+x][u.uy+y].typ));
+	return(IS_ROOM(lev_typ(u.ux+x,u.uy+y)));
 }
 
 #else
@@ -835,7 +835,7 @@ rroom(x,y) register int x,y; {
 cansee(x,y) xchar x,y; {
 	if(Blind || u.uswallow) return(0);
 	if(dist(x,y) < 3) return(1);
-	if(levl[x][y].lit && seelx <= x && x <= seehx && seely <= y &&
+	if(lev_lit(x,y) && seelx <= x && x <= seehx && seely <= y &&
 		y <= seehy) return(1);
 	return(0);
 }
@@ -871,22 +871,22 @@ setsee()
 		pru();
 		return;
 	}
-	if(!levl[u.ux][u.uy].lit) {
+	if(!lev_lit(u.ux,u.uy)) {
 		seelx = u.ux-1;
 		seehx = u.ux+1;
 		seely = u.uy-1;
 		seehy = u.uy+1;
 	} else {
-		for(seelx = u.ux; levl[seelx-1][u.uy].lit; seelx--);
-		for(seehx = u.ux; levl[seehx+1][u.uy].lit; seehx++);
-		for(seely = u.uy; levl[u.ux][seely-1].lit; seely--);
-		for(seehy = u.uy; levl[u.ux][seehy+1].lit; seehy++);
+		for(seelx = u.ux; lev_lit(seelx-1,u.uy); seelx--);
+		for(seehx = u.ux; lev_lit(seehx+1,u.uy); seehx++);
+		for(seely = u.uy; lev_lit(u.ux,seely-1); seely--);
+		for(seehy = u.uy; lev_lit(u.ux,seehy+1); seehy++);
 	}
 	for(y = seely; y <= seehy; y++)
 		for(x = seelx; x <= seehx; x++) {
 			prl(x,y);
 	}
-	if(!levl[u.ux][u.uy].lit) seehx = 0; /* seems necessary elsewhere */
+	if(!lev_lit(u.ux,u.uy)) seehx = 0; /* seems necessary elsewhere */
 	else {
 	    if(seely == u.uy) for(x = u.ux-1; x <= u.ux+1; x++) prl(x,seely-1);
 	    if(seehy == u.uy) for(x = u.ux-1; x <= u.ux+1; x++) prl(x,seehy+1);

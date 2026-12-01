@@ -410,7 +410,7 @@ weffects(obj)
 			 * Currently: dig for digdepth positions;
 			 * also down on request of Lennart Augustsson.
 			 */
-			{ register struct rm *room;
+			{ register rmref room;
 			  register int digdepth;
 			if(u.uswallow) {
 				register struct monst *mtmp = u.ustuck;
@@ -442,25 +442,25 @@ weffects(obj)
 			Tmp_at(-1, '*');	/* open call */
 			while(--digdepth >= 0) {
 				if(!isok(zx,zy)) break;
-				room = &levl[zx][zy];
+				room = rm_at(zx,zy);
 				Tmp_at(zx,zy);
 				if(!xdnstair){
 					if(zx < 3 || zx > COLNO-3 ||
 					    zy < 3 || zy > ROWNO-3)
 						break;
-					if(room->typ == HWALL ||
-					    room->typ == VWALL){
-						room->typ = ROOM;
+					if(rm_typ(room) == HWALL ||
+					    rm_typ(room) == VWALL){
+						rm_set_typ(room, ROOM);
 						break;
 					}
 				} else
-				if(room->typ == HWALL || room->typ == VWALL ||
-				   room->typ == SDOOR || room->typ == LDOOR){
-					room->typ = DOOR;
+				if(rm_typ(room) == HWALL || rm_typ(room) == VWALL ||
+				   rm_typ(room) == SDOOR || rm_typ(room) == LDOOR){
+					rm_set_typ(room, DOOR);
 					digdepth -= 2;
 				} else
-				if(room->typ == SCORR || !room->typ) {
-					room->typ = CORR;
+				if(rm_typ(room) == SCORR || !rm_typ(room)) {
+					rm_set_typ(room, CORR);
 					digdepth--;
 				}
 				mnewsym(zx,zy);
@@ -545,7 +545,7 @@ struct obj *obj;			/* 2nd arg to fhitm/fhito */
 	while(range-- > 0) {
 		bhitpos.x += ddx;
 		bhitpos.y += ddy;
-		typ = levl[bhitpos.x][bhitpos.y].typ;
+		typ = lev_typ(bhitpos.x,bhitpos.y);
 		if(mtmp = m_at(bhitpos.x,bhitpos.y)){
 			if(sym) {
 				tmp_at(-1, -1);	/* close call */
@@ -579,7 +579,7 @@ struct obj *obj;			/* 2nd arg to fhitm/fhito */
 
 	/* leave last symbol unless in a pool */
 	if(sym)
-	   tmp_at(-1, (levl[bhitpos.x][bhitpos.y].typ == POOL) ? -1 : 0);
+	   tmp_at(-1, (lev_typ(bhitpos.x,bhitpos.y) == POOL) ? -1 : 0);
 	return(0);
 }
 
@@ -607,7 +607,7 @@ boomhit(dx,dy) {
 			tmp_at(-1,-1);
 			return(mtmp);
 		}
-		if(!ZAP_POS(levl[bhitpos.x][bhitpos.y].typ)) {
+		if(!ZAP_POS(lev_typ(bhitpos.x,bhitpos.y))) {
 			bhitpos.x -= dx;
 			bhitpos.y -= dy;
 			break;
@@ -645,7 +645,7 @@ register int dx,dy;
 {
 	int abstype = (type == 10) ? 1 : abs(type);
 	register char *fltxt = (type == -1 || type == 10) ? "blaze of fire" : fl[abstype];
-	struct rm *lev;
+	rmref lev;
 	xchar range;
 	struct monst *mon;
 
@@ -664,14 +664,14 @@ register int dx,dy;
 	while(range-- > 0) {
 		sx += dx;
 		sy += dy;
-		if((lev = &levl[sx][sy])->typ) Tmp_at(sx,sy);
+		if(rm_typ(lev = rm_at(sx,sy))) Tmp_at(sx,sy);
 		else {
 			int bounce = 0;
 			if(cansee(sx-dx,sy-dy))
 				pline("The %s bounces!", fltxt);
-			if(ZAP_POS(levl[sx][sy-dy].typ))
+			if(ZAP_POS(lev_typ(sx,sy-dy)))
 				bounce = 1;
-			if(ZAP_POS(levl[sx-dx][sy].typ)) {
+			if(ZAP_POS(lev_typ(sx-dx,sy))) {
 				if(!bounce || rn2(2)) bounce = 2;
 			}
 			switch(bounce){
@@ -691,9 +691,9 @@ register int dx,dy;
 			Tmp_at(-2,dirlet(dx,dy));
 			continue;
 		}
-		if(lev->typ == POOL && abstype == 1 /* fire */) {
+		if(rm_typ(lev) == POOL && abstype == 1 /* fire */) {
 			range -= 3;
-			lev->typ = ROOM;
+			rm_set_typ(lev, ROOM);
 			if(cansee(sx,sy)) {
 				mnewsym(sx,sy);
 				pline("The water evaporates.");
@@ -758,7 +758,7 @@ register int dx,dy;
 			} else pline("The %s whizzes by you!",fltxt);
 			stop_occupation();
 		}
-		if(!ZAP_POS(lev->typ)) {
+		if(!ZAP_POS(rm_typ(lev))) {
 			int bounce = 0, rmn;
 			if(cansee(sx,sy)) pline("The %s bounces!",fltxt);
 			range--;
@@ -766,11 +766,11 @@ register int dx,dy;
 				dx = -dx;
 				dy = -dy;
 			} else {
-			  if(ZAP_POS(rmn = levl[sx][sy-dy].typ) &&
-			    (IS_ROOM(rmn) || ZAP_POS(levl[sx+dx][sy-dy].typ)))
+			  if(ZAP_POS(rmn = lev_typ(sx,sy-dy)) &&
+			    (IS_ROOM(rmn) || ZAP_POS(lev_typ(sx+dx,sy-dy))))
 				bounce = 1;
-			  if(ZAP_POS(rmn = levl[sx-dx][sy].typ) &&
-			    (IS_ROOM(rmn) || ZAP_POS(levl[sx-dx][sy+dy].typ)))
+			  if(ZAP_POS(rmn = lev_typ(sx-dx,sy)) &&
+			    (IS_ROOM(rmn) || ZAP_POS(lev_typ(sx-dx,sy+dy))))
 				if(!bounce || rn2(2))
 					bounce = 2;
 

@@ -152,7 +152,7 @@ long info[9];
 		if(after && udist <= 4 && gx == u.ux && gy == u.uy)
 			return(0);
 		if(udist > 1){
-			if(!IS_ROOM(levl[u.ux][u.uy].typ) || !rn2(4) ||
+			if(!IS_ROOM(lev_typ(u.ux,u.uy)) || !rn2(4) ||
 			   whappr ||
 			   (mtmp->minvent && rn2((int) edog->apport)))
 				appr = 1;

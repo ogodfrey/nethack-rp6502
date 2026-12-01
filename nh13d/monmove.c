@@ -186,7 +186,7 @@ register struct monst *mtmp;
 /* teleport if that lies in our nature ('t') or when badly wounded ('1') */
 	if((msym == 't' && !rn2(5))
 	|| (msym == '1' && (mtmp->mhp < 7 || (!xdnstair && !rn2(5))
-		|| levl[u.ux][u.uy].typ == STAIRS))) {
+		|| lev_typ(u.ux,u.uy) == STAIRS))) {
 		if(mtmp->mhp < 7 || (msym == 't' && rn2(2)))
 			rloc(mtmp);
 		else
@@ -391,14 +391,14 @@ postmov:
 			return(2);
 #ifdef ROCKMOLE
 	       /* Maybe a rock mole just ate something? */
-	       if(msym == 'r' && IS_ROCK(levl[mtmp->mx][mtmp->my].typ) &&
-		  levl[mtmp->mx][mtmp->my].typ != POOL){
+	       if(msym == 'r' && IS_ROCK(lev_typ(mtmp->mx,mtmp->my)) &&
+		  lev_typ(mtmp->mx,mtmp->my) != POOL){
 		   register int pile = rnd(25);
 		   /* Just ate something. */
-		   if(levl[mtmp->mx][mtmp->my].typ == 0)
-		     levl[mtmp->mx][mtmp->my].typ = CORR;
-		   else if(IS_WALL(levl[mtmp->mx][mtmp->my].typ))
-		     levl[mtmp->mx][mtmp->my].typ = DOOR;
+		   if(lev_typ(mtmp->mx,mtmp->my) == 0)
+		     lev_set_typ(mtmp->mx,mtmp->my, CORR);
+		   else if(IS_WALL(lev_typ(mtmp->mx,mtmp->my)))
+		     lev_set_typ(mtmp->mx,mtmp->my, DOOR);
 		   mnewsym(mtmp->mx,mtmp->my);
 		   /* Left behind a pile? */
 		   if(pile < 5) {

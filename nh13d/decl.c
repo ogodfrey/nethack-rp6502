@@ -21,7 +21,9 @@ char lock[PL_NSIZ+4] = "1lock";	/* long enough for login name .99 */
 #endif
 
 boolean in_mklev, restoring;
+#ifndef LEVL_XRAM
 struct rm levl[COLNO][ROWNO]; /* level map */
+#endif
 
 #ifndef QUEST
 #include "mkroom.h"
@@ -39,7 +41,9 @@ struct you u;
 #ifdef SPELLS
 struct spell spl_book[MAXSPELL + 1];
 #endif
+#ifndef LEVL_XRAM
 struct rm levl[COLNO][ROWNO];	/* level map */
+#endif
 struct monst youmonst;	/* dummy; used as return value for boomhit */
 
 xchar dlevel = 1;
