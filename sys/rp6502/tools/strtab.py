@@ -4,6 +4,16 @@
     strtab.py SRCROOT OUTDIR --sources SOURCES.txt
     strtab.py SRCROOT OUTDIR LISTFILE
 
+Options (anywhere on the command line):
+    --ids A,B,C        the static declarations whose literals become MSGID(n);
+                       the default is sys/rp6502/msgids.txt; "" means none
+    --call-args        rewrite a function-body literal only when it is a whole
+                       argument of a call; keep the rest in RAM (see below)
+    --keep-callee A,B  with --call-args: keep the literals passed to these
+                       functions, because they store the pointer
+    --max-len N        with --call-args: keep literals longer than N bytes
+                       (with the NUL), because they do not fit a ring slot
+
 --sources takes the src/ files of sources.txt, except the monster and object
 tables. LISTFILE names the sources explicitly. Each one is written to
 OUTDIR/<same path> with a leading #include "msg.h". Literals in function bodies
@@ -16,6 +26,13 @@ strings). The run-time reader is sys/rp6502/msgfetch.c.
 Literals that must stay constants are left alone: file-scope and static
 initializers (tables), char-array initializers, #define bodies, and #if 0
 code. Those are reported in the summary.
+
+A fetched string lives in a small ring, so its pointer is only good for a few
+more fetches. Code that stores a literal's address for later (an assignment, a
+return value, a local pointer initializer, a function that saves its argument)
+would read stale text. --call-args is for sources that do that: it only
+rewrites a literal that is passed straight to a function, which is the common
+case for messages, and leaves every other literal where it was.
 """
 
 import os
@@ -27,6 +44,38 @@ IDENT = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
 NUMBER = re.compile(r'[0-9][0-9A-Za-z_.]*')
 SIMPLE_ESCAPE = {'n': 10, 't': 9, 'r': 13, 'a': 7, 'b': 8, 'f': 12, 'v': 11,
                  '\\': 92, '"': 34, "'": 39, '?': 63}
+# A '(' after one of these words does not open a call's argument list.
+KEYWORDS = frozenset(('if', 'while', 'for', 'switch', 'return', 'sizeof',
+                      'do', 'else', 'case'))
+
+
+class Options:
+    """What --call-args and its companions ask for; the default is off."""
+
+    def __init__(self, call_args=False, keep_callees=frozenset(), max_len=0):
+        self.call_args = call_args
+        self.keep_callees = keep_callees
+        self.max_len = max_len
+
+    def keep_reason(self, parens, last, nxt, nbytes):
+        """Why a function-body literal stays in RAM, or None to rewrite it.
+
+        parens: the open parentheses as (is_call, callee); last: the token
+        before the literal; nxt: the character after it; nbytes: its size
+        with the NUL. A literal is used at once, and so may come from the
+        ring, when it is a whole argument of a call or one branch of a
+        conditional expression that is itself such an argument:
+        f("a"), f(x, "a"), f(c ? "a" : "b")."""
+        in_call = bool(parens) and parens[-1][0]
+        whole = last in ('(', ',') and nxt in (',', ')')
+        branch = last in ('?', ':') and nxt in (':', ',', ')')
+        if not in_call or not (whole or branch):
+            return 'not-call-argument'
+        if parens[-1][1] in self.keep_callees:
+            return 'callee-stores-it'
+        if self.max_len and nbytes > self.max_len:
+            return 'too-long-for-ring'
+        return None
 
 
 def decode(body):
@@ -180,9 +229,10 @@ def read_marker(text, k):
     return body, k + 1
 
 
-def rewrite(text, table, stats, ids=frozenset()):
+def rewrite(text, table, stats, ids=frozenset(), opts=None):
     """Rewrite one source. ids: names of static declarations whose literals
-    become MSGID(n) constants (the declaration's type must be msgid_t)."""
+    become MSGID(n) constants (the declaration's type must be msgid_t).
+    opts: an Options, for --call-args."""
     out = []
     n = len(text)
     i = 0
@@ -198,6 +248,8 @@ def rewrite(text, table, stats, ids=frozenset()):
     last = ''             # last significant token
     stmt_ident = ''       # last identifier seen
     stmt_decl = ''        # identifier before the '=' of this statement (the declared name)
+    parens = []           # open parentheses: (opens a call's arguments, callee)
+    last_word = ''        # the identifier that is the previous token, or ''
 
     while i < n:
         c = text[i]
@@ -285,6 +337,9 @@ def rewrite(text, table, stats, ids=frozenset()):
                 why = 'char-array-initializer'
             else:
                 why = None
+            if why is None and opts is not None and opts.call_args:
+                why = opts.keep_reason(parens, last, text[k] if k < n else '',
+                                       len(decode(body)) + 1)
             if why is None:
                 out.append('MSG(%d, "%s")' % (table.id_for(decode(body)), body))
                 stats.rewritten += 1
@@ -296,12 +351,14 @@ def rewrite(text, table, stats, ids=frozenset()):
                 stats.keep(why, len(body) + 1, stmt_decl)
             i = j
             last = 'STR'
+            last_word = ''
             continue
         if c == "'":
             j = scan_quoted(text, i, "'")
             out.append(text[i:j])
             i = j
             last = 'CHR'
+            last_word = ''
             continue
         m = IDENT.match(text, i)
         if m:
@@ -314,6 +371,7 @@ def rewrite(text, table, stats, ids=frozenset()):
                     stats.rewritten += 1
                     i = end
                     last = 'STR'
+                    last_word = ''
                     continue
             out.append(word)
             i = m.end()
@@ -323,29 +381,46 @@ def rewrite(text, table, stats, ids=frozenset()):
                 stmt_struct = True
             stmt_ident = word
             last = word
+            last_word = word
             continue
         m = NUMBER.match(text, i)
         if m:
             out.append(m.group(0))
             i = m.end()
             last = 'NUM'
+            last_word = ''
             continue
         # Operators: '==' and the assignment forms are one token each.
         if c == '=' and text.startswith('==', i):
             out.append('==')
             i += 2
             last = '=='
+            last_word = ''
             continue
         if c in '+-*/%&|^!<>' and (text.startswith('<<=', i) or text.startswith('>>=', i)):
             out.append(text[i:i + 3])
             i += 3
             last = 'op='
+            last_word = ''
             continue
         if c in '+-*/%&|^!<>' and i + 1 < n and text[i + 1] == '=':
             out.append(text[i:i + 2])
             i += 2
             last = 'op='
+            last_word = ''
             continue
+        if c == '(':
+            # A call's argument list follows a name, or a ')' or ']' (a call
+            # through a pointer); anything else is a grouping parenthesis.
+            parens.append(((last_word != '' and last_word not in KEYWORDS)
+                           or last in (')', ']'), last_word))
+        elif c == ')':
+            if parens:
+                parens.pop()
+        elif c in '{}':
+            # No call spans a brace; this also drops what a conditional
+            # (#if ... #else) left unbalanced.
+            del parens[:]
         if c == '{':
             if not stack:
                 # A file-scope '{' opens a type or initializer when its statement
@@ -386,6 +461,7 @@ def rewrite(text, table, stats, ids=frozenset()):
         out.append(c)
         i += 1
         last = c
+        last_word = ''
     return ''.join(out)
 
 
@@ -412,6 +488,22 @@ def sources_list(sources_file):
     return [l for l in lines if l.startswith('src/') and l not in NOT_REWRITTEN]
 
 
+def take_option(args, name, has_value=True):
+    """Remove NAME [VALUE] from args. Returns the value, True for a flag
+    that is present, or None when the option is absent."""
+    if name not in args:
+        return None
+    k = args.index(name)
+    if not has_value:
+        del args[k]
+        return True
+    if k + 1 >= len(args):
+        raise SystemExit('strtab: %s needs a value' % name)
+    value = args[k + 1]
+    del args[k:k + 2]
+    return value
+
+
 def main(argv):
     args = argv[1:]
     ids = frozenset()
@@ -420,9 +512,14 @@ def main(argv):
         with open(default_ids) as f:
             ids = frozenset(l.strip() for l in f
                             if l.strip() and not l.startswith('#'))
-    if len(args) == 5 and args[3] == '--ids':
-        ids = frozenset(args[4].split(','))
-        args = args[:3]
+    given = take_option(args, '--ids')
+    if given is not None:
+        ids = frozenset(x for x in given.split(',') if x)
+    keep = take_option(args, '--keep-callee')
+    max_len = take_option(args, '--max-len')
+    opts = Options(call_args=bool(take_option(args, '--call-args', False)),
+                   keep_callees=frozenset(x for x in (keep or '').split(',') if x),
+                   max_len=int(max_len) if max_len else 0)
     if len(args) == 4 and args[2] == '--sources':
         srcroot, outdir = args[0], args[1]
         names = sources_list(args[3])
@@ -439,7 +536,7 @@ def main(argv):
         with open(os.path.join(srcroot, name), 'rb') as f:
             text = f.read().decode('latin-1')
         try:
-            new = rewrite(text, table, stats, ids)
+            new = rewrite(text, table, stats, ids, opts)
         except (ValueError, IndexError) as e:
             raise SystemExit('strtab: %s: %s' % (name, e))
         dest = os.path.join(outdir, name)
