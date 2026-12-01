@@ -36,11 +36,15 @@ static int dsc_fd = -1;
 
 void __ovl_panic(uint8_t code);
 
-void
+/* Runs before main, so the first call into an overlay finds the files open.
+   A program may still call it; the second call does nothing. */
+__attribute__((constructor)) void
 __ovl_init(void)
 {
     uint8_t i;
 
+    if (ovl_fd >= 0)
+        return;
     for (i = 0; i < OVL_NSLOTS; i++)
         __ovl_slot_ovl_lo[i] = __ovl_slot_ovl_hi[i] = 0xFF;
     for (i = 0; i < 64; i++)
