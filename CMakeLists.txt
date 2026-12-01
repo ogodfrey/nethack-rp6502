@@ -243,4 +243,30 @@ if(DEFINED LLVM_MOS_PLATFORM)
     target_compile_options(planetest PRIVATE -Oz -fno-inline -fno-lto
         -ffunction-sections -fdata-sections)
     rp6502_executable(planetest DATA default RESET default)
+
+    # NetHack 1.3d (nh13d/), the port base chosen on 2026-12-01 (see
+    # NEXT_STEPS.md). The RP6502 platform files are rpmain.c, rptty.c and
+    # rpunix.c; the files of the other platforms and the build tools are left
+    # out. The source is K&R C, so it is compiled as gnu89.
+    file(GLOB NH13D_SOURCES CONFIGURE_DEPENDS nh13d/*.c)
+    list(FILTER NH13D_SOURCES EXCLUDE REGEX
+        "/(makedefs|ioctl|unixmain|unixtty|unixunix|pcmain|pctty|pcunix|msdos|dump|livelog)\\.c$")
+    set(NH13D_OPTIONS -Oz -fno-inline -fno-lto -ffunction-sections
+        -fdata-sections -std=gnu89 -w
+        -Wno-error=implicit-function-declaration -Wno-error=implicit-int
+        -Wno-error=int-conversion -Wno-error=incompatible-pointer-types
+        -Wno-error=return-type)
+    add_library(nh13d_objs OBJECT ${NH13D_SOURCES})
+    target_include_directories(nh13d_objs PRIVATE nh13d)
+    target_compile_definitions(nh13d_objs PRIVATE RP6502)
+    target_compile_options(nh13d_objs PRIVATE ${NH13D_OPTIONS})
+
+    # The whole game as one program, to measure what the link keeps. The code
+    # cannot fit without overlays, so this link fails on region overflow; the
+    # map it writes (nh13d.map) is the result. Read it with mapsizes.py.
+    add_executable(nh13d EXCLUDE_FROM_ALL)
+    add_dependencies(nh13d nh13d_objs)
+    target_sources(nh13d PRIVATE $<TARGET_OBJECTS:nh13d_objs>)
+    target_link_options(nh13d PRIVATE -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/nh13d.map)
+    rp6502_executable(nh13d DATA default RESET default)
 endif()

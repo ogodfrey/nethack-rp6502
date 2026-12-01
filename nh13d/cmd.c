@@ -84,7 +84,7 @@ char *txt;
 #define BSIZE 20
 static char pushq[BSIZE], saveq[BSIZE];
 static int phead, ptail, shead, stail;
-int in_doagain;
+extern int in_doagain;	/* defined in decl.c */
 
 char
 popch() {

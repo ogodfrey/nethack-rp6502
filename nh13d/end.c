@@ -15,6 +15,9 @@ extern char msgs[DUMPMSGS][BUFSZ];
 extern int msgs_count[DUMPMSGS];
 extern int lastmsg;
 #endif
+#ifndef DUMP_LOG
+#define dump(pre, str)	/* the end-of-game text is only printed */
+#endif
 
 xchar maxdlevel = 1;
 int done_stopprint;

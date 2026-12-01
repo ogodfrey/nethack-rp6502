@@ -5,7 +5,9 @@
 #ifndef CONFIG	/* make sure the compiler does not see the typedefs twice */
 #define	CONFIG
 
+#ifndef RP6502	/* no directories to change to on the Picocomputer */
 #define	CHDIR		/* delete if no chdir() available */
+#endif
 
 /*
  * Some include files are in a different place under SYSV
@@ -21,10 +23,20 @@
  * (I do not have access to a SYSV system.)
  */
 /* #define MSDOS 	/* define for MS-DOS (actually defined by compiler) */
+#ifndef RP6502		/* the Picocomputer is neither UNIX nor MSDOS */
 #define	UNIX		/* delete if no fork(), exec() available */
+#endif
 /* #define BSD		/* defind for 4.n BSD  */
 /* #define SYSV		/* define for System V */
-#define GNU		/* define for GNU/Linux */
+#define GNU		/* define for GNU/Linux (and any modern C library) */
+
+#ifdef RP6502
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 /* #define BETA		/* if a beta-test copy  [MRS] */
 #define GAME_SHORT_NAME	"NH"
@@ -41,14 +53,25 @@
 
 #define WIZARD  "wizard"	/* the person allowed to use the -D option */
 #define RECORD	"record"/* the file containing the list of topscorers */
+#ifndef RP6502	/* additions of the public-server copy; not built for the RP6502 */
 #define XLOGFILE "xlogfile" /* even larger logfile */
+#endif
+#ifdef RP6502	/* the read-only data files are ROM assets */
+#define	NEWS	"ROM:news"
+#define	HELP	"ROM:help"
+#define	SHELP	"ROM:hh"
+#define	RUMORFILE	"ROM:rumors"
+#define	DATAFILE	"ROM:data"
+#else
 #define	NEWS	"news"	/* the file containing the latest hack news */
 #define	HELP	"help"	/* the file containing a description of the commands */
 #define	SHELP	"hh"	/* abbreviated form of the same */
 #define	RUMORFILE	"rumors"	/* a file with fortune cookies */
 #define	DATAFILE	"data"	/* a file giving the meaning of symbols used */
+#endif
 #define	FMASK	0660	/* file creation mask */
 
+#ifndef RP6502	/* additions of the public-server copy; not built for the RP6502 */
 #define DUMP_LOG	/* Dumping character stats */
 #define DUMP_TEXT_LOG 	/* Dump a text file */
 #define DUMP_FN "/dgldir/userdata/%N/%n/nh13d/dumplog/%t.nh13d.txt"	/* Fixed dumpfile name */
@@ -60,6 +83,7 @@
 #define LIVELOG_BONES_KILLER		/* Reporting killing of uniques and ghosts of former players */
 
 #define SIMPLE_MAIL	/* simple mail dgamelaunch support */
+#endif /* !RP6502 */
 
 
 #ifdef UNIX
@@ -198,6 +222,14 @@ typedef	xchar	boolean;		/* 0 or 1 */
 	extern char *configfile;
 #endif /* DGK /**/
 #endif /* MSDOS /**/
+
+#ifdef RP6502
+/* Keys are read raw from the console by rp_getch() in rptty.c. */
+#ifdef getchar
+#	undef getchar
+#endif
+#define getchar rp_getch
+#endif /* RP6502 */
 
 /*
  *	Conditional compilation of special options are controlled here.

@@ -210,8 +210,10 @@ topten(){
 	(t0->death)[DTHSZ] = 0;
 	(void) strcpy(t0->date, getdate());
 
+#ifdef XLOGFILE
 	t0->birthdate = yyyymmdd(u.ubirthday);
 	t0->deathdate = yyyymmdd(u.udeathday);
+#endif
 
 	/* assure minimum number of points */
 	if(t0->points < POINTSMIN)

@@ -3,7 +3,11 @@
 /* version.c - Usenet version 1.0 */
 
 #include	"hack.h"
+#ifdef RP6502
+static char datestring[] = __DATE__;	/* no makedefs step on this build */
+#else
 #include	"date.h"
+#endif
 
 doversion(){
 
@@ -17,6 +21,9 @@ doversion(){
 #endif
 #ifdef MSDOS
 		"PC"
+#endif
+#ifdef RP6502
+		"RP6502"
 #endif
 #ifdef QUEST
 		, "Quest"
@@ -40,6 +47,9 @@ doMSCversion()
 #endif
 #ifdef MSDOS
 		"PC"
+#endif
+#ifdef RP6502
+		"RP6502"
 #endif
 #ifdef QUEST
 		, "Quest");

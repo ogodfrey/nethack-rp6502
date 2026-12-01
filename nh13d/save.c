@@ -4,8 +4,10 @@
 
 #include <signal.h>
 #include <stdio.h>
+#ifndef RP6502
 #include <sys/types.h>
 #include <sys/stat.h>
+#endif
 #include <fcntl.h>
 #include "hack.h"
 extern char genocided[60];		/* defined in Decl.c */

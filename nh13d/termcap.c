@@ -20,14 +20,14 @@ static char PC = '\0';
 char *CD;		/* tested in pri.c: docorner() */
 int CO, LI;		/* used in pri.c and whatis.c */
 
-#ifdef MSDOS
+#if defined(MSDOS) || defined(RP6502)	/* fixed ANSI sequences, no termcap */
 static char tgotobuf[20];
 #define tgoto(fmt, x, y)	(sprintf(tgotobuf, fmt, y+1, x+1), tgotobuf)
-#endif /* MSDOS /**/
+#endif /* MSDOS || RP6502 /**/
 
 startup()
 {
-#ifdef MSDOS
+#if defined(MSDOS) || defined(RP6502)
 	HO = "\033[H";
 	CL = "\033[2J";
 	CE = "\033[K";
@@ -39,9 +39,15 @@ startup()
 	SO = "\033[7m";
 	SE = "\033[0m";
 	TI = TE = VS = VE = "";
+#ifdef RP6502
+	CD = "\033[J";
+	CO = COLNO;
+	LI = ROWNO+2;
+#else
 	CD = "\033";
 	CO = COLNO;
 	LI = ROWNO;
+#endif
 #if defined(DGK) || defined(SORTING)
 	/* Both HI and HE have 4 characters.  The function let_to_name()
 	 * in msdos.c uses this length when creating a buffer.  If you
@@ -216,7 +222,7 @@ xputc(c) char c; {
 }
 
 xputs(s) char *s; {
-#ifdef MSDOS
+#if defined(MSDOS) || defined(RP6502)
 	fputs(s, stdout);
 #else
 	tputs(s, 1, xputc);
@@ -287,7 +293,15 @@ static short tmspc10[] = {		/* from termcap */
 
 delay_output() {
 	/* delay 50 ms - could also use a 'nap'-system call */
+#ifdef RP6502
+	clock_t start = clock();
+
+	(void) fflush(stdout);
+	while((unsigned) (clock() - start) < CLOCKS_PER_SEC / 20)
+		;
+#else
 	usleep(50);
+#endif
 #if 0
 	/* BUG: if the padding character is visible, as it is on the 5620
 	   then this looks terrible. */
