@@ -248,17 +248,50 @@ if(DEFINED LLVM_MOS_PLATFORM)
     # NEXT_STEPS.md). The RP6502 platform files are rpmain.c, rptty.c and
     # rpunix.c; the files of the other platforms and the build tools are left
     # out. The source is K&R C, so it is compiled as gnu89.
-    file(GLOB NH13D_SOURCES CONFIGURE_DEPENDS nh13d/*.c)
-    list(FILTER NH13D_SOURCES EXCLUDE REGEX
-        "/(makedefs|ioctl|unixmain|unixtty|unixunix|pcmain|pctty|pcunix|msdos|dump|livelog)\\.c$")
+    file(GLOB NH13D_NAMES CONFIGURE_DEPENDS RELATIVE
+        ${CMAKE_CURRENT_SOURCE_DIR}/nh13d nh13d/*.c)
+    list(FILTER NH13D_NAMES EXCLUDE REGEX
+        "^(makedefs|ioctl|unixmain|unixtty|unixunix|pcmain|pctty|pcunix|msdos|dump|livelog)\\.c$")
     set(NH13D_OPTIONS -Oz -fno-inline -fno-lto -ffunction-sections
         -fdata-sections -std=gnu89 -w
         -Wno-error=implicit-function-declaration -Wno-error=implicit-int
         -Wno-error=int-conversion -Wno-error=incompatible-pointer-types
         -Wno-error=return-type)
-    add_library(nh13d_objs OBJECT ${NH13D_SOURCES})
+
+    # Strings that are passed straight to a function are read from storage
+    # (nh13d/msg.h), so the modules are compiled from copies that strtab.py
+    # rewrote. Literals that the source stores stay in RAM: --call-args keeps
+    # everything that is not a plain call argument, and --keep-callee names
+    # the functions that save a string argument for later (found with
+    # sys/rp6502/tools/keepargs.py: the occupation text and the cause of
+    # death).
+    set(NH13D_MSG_DIR ${NH_GEN}/nh13dmsg)
+    set(NH13D_KEEP set_occupation,done,losehp,poisoned,thitu)
+    string(REPLACE ";" "\n" NH13D_LIST "${NH13D_NAMES}")
+    file(WRITE ${NH13D_MSG_DIR}/sources.txt "${NH13D_LIST}\n")
+    set(NH13D_MSG_SOURCES)
+    set(NH13D_MSG_DEPS sys/rp6502/tools/strtab.py)
+    foreach(f IN LISTS NH13D_NAMES)
+        list(APPEND NH13D_MSG_SOURCES ${NH13D_MSG_DIR}/${f})
+        list(APPEND NH13D_MSG_DEPS nh13d/${f})
+    endforeach()
+    add_custom_command(
+        OUTPUT ${NH13D_MSG_SOURCES} ${NH13D_MSG_DIR}/msg.dat
+               ${NH13D_MSG_DIR}/msg.idx
+        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/sys/rp6502/tools/strtab.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/nh13d ${NH13D_MSG_DIR}
+                ${NH13D_MSG_DIR}/sources.txt --ids "" --call-args
+                --max-len 128 --keep-callee ${NH13D_KEEP}
+        DEPENDS ${NH13D_MSG_DEPS}
+        COMMENT "Rewriting NetHack 1.3d call-argument strings to message ids"
+        VERBATIM
+    )
+    add_custom_target(nh13d_msg DEPENDS ${NH13D_MSG_DIR}/msg.dat)
+
+    add_library(nh13d_objs OBJECT ${NH13D_MSG_SOURCES} sys/rp6502/msgfetch.c)
+    add_dependencies(nh13d_objs nh13d_msg)
     target_include_directories(nh13d_objs PRIVATE nh13d)
-    target_compile_definitions(nh13d_objs PRIVATE RP6502)
+    target_compile_definitions(nh13d_objs PRIVATE RP6502 "MSG_DIR=\"ROM:\"")
     target_compile_options(nh13d_objs PRIVATE ${NH13D_OPTIONS})
 
     # The whole game as one program, to measure what the link keeps. The code

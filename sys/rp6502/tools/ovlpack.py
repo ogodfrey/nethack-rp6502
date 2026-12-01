@@ -7,9 +7,9 @@ tables, or one data object), and rewrites it into a resident program plus
 overlays that run in the slots managed by sys/rp6502/ovl/ovlrt.s.
 
     ovlpack.py stats ASMDIR
-    ovlpack.py plan  ASMDIR OUTDIR SLOT_BYTES NSLOTS
+    ovlpack.py plan  ASMDIR OUTDIR SLOT_BYTES NSLOTS [--resident SPEC,...]
     ovlpack.py emit  ASMDIR PLAN.json OUTDIR
-    ovlpack.py link  OUTDIR [resident link inputs]
+    ovlpack.py link  OUTDIR [--asset NAME=FILE]... [resident link inputs]
 
 See ovlrt.s for the runtime design.  Symbols that are local to a module
 (static functions and variables, .L labels) are renamed so that items from
@@ -404,16 +404,41 @@ def cmd_stats(argv):
 
 
 def cmd_plan(argv):
-    """plan ASMDIR OUTDIR SLOT_BYTES NSLOTS
+    """plan ASMDIR OUTDIR SLOT_BYTES NSLOTS [--resident SPEC,SPEC...]
+                                           [--strings-resident]
 
     Packs the functions into overlays of at most SLOT_BYTES (first fit, in
     source order: modules in name order, so a module's functions tend to share
     overlays).
-    The runtime (names starting with __) and main stay resident. A function
-    larger than SLOT_BYTES is an error: it must be split or made resident.
+    The runtime (names starting with __) and main stay resident, and so does
+    every function named by --resident: a SPEC is a function name,
+    module/name, or module/* for a whole module. A function larger than
+    SLOT_BYTES is an error: it must be split or made resident.
+    --strings-resident keeps every string literal in RAM instead of copying
+    it into the overlays that use it. It is for programs whose remaining
+    literals may be stored (strtab.py --call-args): a string inside an
+    overlay is gone when the overlay is evicted.
     Writes OUTDIR/plan.json, which emit reads."""
     asmdir, outdir = argv[0], argv[1]
     slot, nslots = int(argv[2]), int(argv[3])
+    specs = set()
+    strings_resident = False
+    rest = argv[4:]
+    while rest:
+        if rest[0] == '--resident' and len(rest) > 1:
+            specs.update(s for s in rest[1].split(',') if s)
+            rest = rest[2:]
+        elif rest[0] == '--strings-resident':
+            strings_resident = True
+            rest = rest[1:]
+        else:
+            raise SystemExit('plan: unknown argument %s' % rest[0])
+
+    def stays(it):
+        return (it.name.startswith('__') or it.name == 'main'
+                or it.name in specs or '%s/%s' % (it.mod, it.name) in specs
+                or '%s/*' % it.mod in specs)
+
     prog = Program(load_modules(asmdir))
     items = []
     for m in prog.mods:
@@ -423,8 +448,7 @@ def cmd_plan(argv):
                          for hdr, lines in it.blocks[1:])
                 it.size = text_size(it) + jt
                 items.append(it)
-    too_big = [it for it in items if it.size > slot
-               and not (it.name.startswith('__') or it.name == 'main')]
+    too_big = [it for it in items if it.size > slot and not stays(it)]
     if too_big:
         for it in sorted(too_big, key=lambda t: -t.size)[:20]:
             print('too big for a %d-byte slot: %6d %s/%s' %
@@ -432,7 +456,7 @@ def cmd_plan(argv):
         raise SystemExit('%d functions do not fit a slot' % len(too_big))
     bins, fill, resident = [], [], []
     for it in items:
-        if it.name.startswith('__') or it.name == 'main':
+        if stays(it):
             resident.append(it)
             continue
         for i, used in enumerate(fill):
@@ -448,6 +472,8 @@ def cmd_plan(argv):
     plan = {'nslots': nslots, 'slot_size': slot, 'file': 'nethack.ovl',
             'overlays': [['%s/%s' % (it.mod, it.name) for it in b]
                          for b in bins]}
+    if strings_resident:
+        plan['strings_resident'] = True
     os.makedirs(outdir, exist_ok=True)
     with open(os.path.join(outdir, 'plan.json'), 'w') as f:
         json.dump(plan, f, indent=1)
@@ -520,15 +546,19 @@ class Program:
         return [it]
 
 
-def assign_rodata(prog):
+def assign_rodata(prog, strings_resident=False):
     """Rodata stays resident if resident code or data refers to it (or to
     rodata that refers to it); other rodata is copied into each overlay that
-    refers to it."""
+    refers to it. With strings_resident every string literal stays resident
+    (see plan --strings-resident)."""
     work = [it for it in prog.items if it.unit == RESIDENT
             and it.kind != 'rodata']
     for it in prog.items:
         if it.kind == 'rodata':
             it.unit = None
+            if strings_resident and it.merge:
+                it.unit = RESIDENT
+                work.append(it)
     seen = set()
     while work:
         it = work.pop()
@@ -695,7 +725,7 @@ def cmd_emit(argv):
         sys.exit('desc_xram must be page aligned with 4 KB below $10000')
     prog = Program(load_modules(asmdir))
     ovls = load_plan(prog, plan)
-    assign_rodata(prog)
+    assign_rodata(prog, bool(plan.get('strings_resident')))
     os.makedirs(out, exist_ok=True)
     em = Emitter(prog, cfg)
     meta = {'overlays': [], 'nslots': plan['nslots'],
@@ -778,10 +808,22 @@ def symbols(elf):
 
 
 def cmd_link(argv):
-    """link OUTDIR [extra objects or flags for the resident link]"""
+    """link OUTDIR [--asset NAME=FILE]... [extra objects or flags]
+
+    The extra objects and flags go to the resident link. Each --asset adds
+    FILE to the ROM as the named asset, which the program opens as ROM:NAME
+    (the string tables and the game's data files)."""
     import struct
     out = argv[0]
-    extra = argv[1:]
+    extra, assets = [], []
+    rest = argv[1:]
+    while rest:
+        if rest[0] == '--asset' and len(rest) > 1 and '=' in rest[1]:
+            assets.append(tuple(rest[1].split('=', 1)))
+            rest = rest[2:]
+        else:
+            extra.append(rest[0])
+            rest = rest[1:]
     here = os.path.dirname(os.path.abspath(__file__))
     ovldir = os.path.join(here, '..', 'ovl')
     with open(os.path.join(out, 'ovlmeta.json')) as f:
@@ -924,6 +966,10 @@ def cmd_link(argv):
         rom = os.path.join(out, name + '.rp6502')
         run([sys.executable, tools, 'create', '-a', addr, '-o', rom,
              os.path.join(out, name)])
+        parts.append(rom)
+    for name, path in assets:
+        rom = os.path.join(out, 'asset-%s.rp6502' % name)
+        run([sys.executable, tools, 'create', '-a', name, '-o', rom, path])
         parts.append(rom)
     run([sys.executable, tools, 'create', '-a', 'file', '-r', 'file', '-o',
          os.path.join(out, 'program.rp6502'), exe] + parts)

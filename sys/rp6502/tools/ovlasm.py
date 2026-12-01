@@ -22,8 +22,10 @@ TARGET = 'nethack_objs.dir/'
 
 def module_name(output):
     rel = output.split(TARGET, 1)[1]
-    if rel.startswith('gen/msgsrc/'):
-        rel = rel[len('gen/msgsrc/'):]
+    # sources that strtab.py rewrote are named after their originals
+    for gen in ('gen/msgsrc/', 'gen/nh13dmsg/'):
+        if rel.startswith(gen):
+            rel = rel[len(gen):]
     if rel.endswith('.c.obj'):
         rel = rel[:-len('.c.obj')]
     return rel.replace('/', '_')
