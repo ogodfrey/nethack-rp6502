@@ -190,7 +190,18 @@ typedef	xchar	boolean;		/* 0 or 1 */
  *	#define Bitfield(x,n)	uchar x
  * since the bitfields used never have more than 7 bits. (Most have 1 bit.)
  */
+#ifdef RP6502
+/*
+ * RAM is scarce on the RP6502, so there the bitfields are real. Each lies
+ * inside one byte. The game's other builds keep every field in a whole byte,
+ * and some fields are given values that need one (cursed, mfleetim, mblinded,
+ * bquan, trquan): those are declared with 8 bits, so that they hold the same
+ * values on the RP6502 as elsewhere. Do not narrow them.
+ */
+#define	Bitfield(x,n)	uchar x:n
+#else
 #define	Bitfield(x,n)	uchar x
+#endif
 
 #define	SIZE(x)	(int)(sizeof(x) / sizeof(x[0]))
 

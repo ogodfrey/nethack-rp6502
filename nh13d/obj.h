@@ -28,7 +28,7 @@ struct obj {
 	Bitfield(odispl,1);
 	Bitfield(known,1);	/* exact nature known */
 	Bitfield(dknown,1);	/* color or text known */
-	Bitfield(cursed,1);
+	Bitfield(cursed,8);	/* 8 bits: cursed++ counts, merged() compares */
 	Bitfield(unpaid,1);	/* on some bill */
 	Bitfield(rustfree,1);
 	Bitfield(no_charge, 1);	/* if shk shouldn't charge for this */

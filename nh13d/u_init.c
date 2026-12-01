@@ -33,7 +33,7 @@ struct trobj {
 	uchar trotyp;
 	schar trspe;
 	char trolet;
-	Bitfield(trquan,6);
+	Bitfield(trquan,8);	/* 8 bits: u_init() makes it up to 93 */
 	Bitfield(trknown,1);
 };
 
