@@ -9,6 +9,104 @@ including its emulator and hardware. The 65C02 has a 64 KiB address space
 that includes I/O; the additional 64 KiB XRAM is accessed through portals and
 cannot execute code.
 
+## Reassessment (2026-12-01): change the starting point
+
+This section supersedes the plan below where they conflict.
+
+**Assessment of the 3.6.7 retrofit.** The best link (one 8 KB overlay slot)
+uses 87,192 B of 64,768 B, so it is 22.4 KB over. That figure leaves out the
+heap and the call stack. On the target `struct obj` is 44 B and `struct monst`
+is 74 B, so a normal level needs an estimated 12 to 16 KB of heap, plus a few
+KB of stack. The real gap is about 36 to 42 KB. The savings still named total
+about 32 KB at best (12 KB measured: `rooms`, the object grid, `obufs`; 20 KB
+unverified), and XRAM is full. The game has never run on the emulator or on
+hardware. Continuing the same way is not expected to close the gap.
+
+**Decision (user, 2026-12-01).** Measure smaller, earlier versions of the game
+through the same pipeline, then choose a base. The platform layer carries
+over: the overlay packer and runtime, the string store, the XRAM accessors,
+the file layer, and the host harness with autoplay.
+
+**Measurement.** [basespike.sh](sys/rp6502/tools/basespike.sh) clones the
+sources outside this repository, compiles every module to llvm-mos assembly
+with the game's flags, and summarizes them with
+[basesum.py](sys/rp6502/tools/basesum.py). Nothing was linked or run. Sources:
+`Critlist/restoHack` at `3c1c481` (its `docs/historical/original-source`,
+the original Hack 1.0.3) and `k21971/NetHack13d` at `3558fb3`. Compiler:
+llvm-mos `a5c31b24a`.
+
+| | NetHack 3.6.7 (today) | NetHack 1.3d | Hack 1.0.3 |
+|---|---|---|---|
+| Code, held on disk as overlays | 2.77 MB | 296 KB | 232 KB |
+| Largest function | 8 KB after splits | 5.9 KB | 6.0 KB |
+| String literals | 10.3 KB still in RAM | 50.1 KB | 34.0 KB |
+| Static data without strings | about 44 KB in RAM, 58 KB in XRAM | 30.3 KB | 14.0 KB |
+| `struct obj` / `struct monst` | 44 / 74 B | 38 / 89 B | 30 / 45 B |
+| Uses of `levl[` | converted | 236 | 171 |
+
+RAM estimate against 64,768 B, with 25.4 KB of resident code (carried over
+from the 3.6.7 link, not measured for these bases), a 2.2 KB static stack and
+one 8 KB slot:
+
+- **Hack 1.0.3:** 15.0 KB is left for heap and stack with nothing moved to
+  XRAM. The estimated need is 10 to 11 KB (heap 7 to 8 KB, stack about 3 KB).
+  Moving `levl` (3.5 KB) and `objects` (3.3 KB) to XRAM would add 6.8 KB.
+- **NetHack 1.3d:** as measured it is 1.3 KB over. Three changes leave
+  20.4 KB against an estimated need of about 13 KB: drop the 7.7 KB `msgs`
+  buffer (a dump-log addition of this server copy), and move `levl` (8.8 KB)
+  and `objects` (5.2 KB) to XRAM with the accessor tools already written.
+  This copy also stores each bitfield as a whole byte (`Bitfield` in
+  `config.h`); real bitfields would shrink `struct monst` and `levl`, by an
+  unmeasured amount.
+
+The gate set beforehand was "static data plus resident code of at most about
+30 KB, leaving 20 KB or more". Those two numbers did not agree with each
+other. By the literal 30 KB figure neither base passes (39.4 KB and 55.7 KB).
+The test that matters is whether the RAM left covers heap, stack and a slot,
+and by that test Hack passes as it is and NetHack 1.3d passes after the three
+changes.
+
+Caveats:
+
+- Sizes are estimates from assembly. The heap and stack figures are estimates
+  from structure sizes, not measured peaks.
+- All strings (34 KB and 50 KB) must go to the message store. `strtab.py` was
+  written for the 3.6.7 sources and is untested on this K&R code.
+- Left out of the totals because a port replaces them: the terminal and
+  Unix/DOS files, the build tools, and the dump-log and live-log files of the
+  NetHack 1.3d server copy.
+- `hack.engrave.c` hits an llvm-mos backend error at `-Oz` and `-Os`
+  ("unable to legalize instruction" in `doengrave`); it compiles at `-O1`.
+- The cost of loading an overlay is still unmeasured.
+
+**RP6502 releases 0.43 and 0.44.** The release notes from 0.35 to 0.44 list no
+change to the size of RAM or XRAM, so the memory conclusions stand. Relevant
+changes:
+
+- 0.43: USB flash reads exceed 1.1 MB/s when `read_xram()` is called with
+  16 KB or more. The overlay loader uses `lseek` and `read` into RAM today.
+  An estimate for one 8 KB overlay through `read_xram()` is about 7 ms of
+  storage time plus about 15 ms for the 6502 to copy it out of XRAM (about 15
+  cycles a byte at 8 MHz). This is arithmetic, not a measurement.
+- 0.44: the terminal is now VT420 with xterm-256color, which helps the tty
+  layer.
+- 0.41: emulator scripts can use every program symbol, file errors follow
+  POSIX more closely, and the tools and compilers should be updated.
+- Installed here: emulator 0.42 and llvm-mos `a5c31b24a`. They were left as
+  they are so that these figures compare with the 3.6.7 figures. Update them
+  as a separate step and rerun `basespike.sh`.
+
+**Next stages.**
+
+1. Choose the base. Recommendation: NetHack 1.3d as the target, with Hack
+   1.0.3 as the fallback if the linked RAM figure for 1.3d does not hold.
+2. Update the emulator and compiler, then link a resident set for the chosen
+   base and measure real RAM use, with heap and stack in the budget.
+3. Get a first level playable on the emulator before any further
+   optimization, and measure the overlay loads per turn there.
+4. Run on hardware and measure turn latency.
+5. Verify the whole game by comparing host and emulator autoplay runs.
+
 ## Current state
 
 - The console/DECgraphics test ROM works. The RP6502-configured game has run
